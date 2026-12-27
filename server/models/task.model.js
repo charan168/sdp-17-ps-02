@@ -1,20 +1,37 @@
 const mongoose = require('mongoose');
-
-const taskSchema = new mongoose.Schema(
+const user = { type: mongoose.Schema.Types.ObjectId, ref: 'User' };
+const schema = new mongoose.Schema(
 	{
-		task: { type: String, required: true, minlength: 10, trim: true },
-		status: {
+		expiresAt: { type: Date, expires: 0 },
+		task: { type: String, required: true, trim: true, maxlength: 240 },
+		description: { type: String, maxlength: 5000, default: '' },
+		priority: { type: String, enum: ['Low', 'Medium', 'High', 'Urgent'], default: 'Medium' },
+		label: { type: String, trim: true, maxlength: 32, default: '' },
+		due: {
 			type: String,
-			default: 'backlog',
+			default: '',
+			validate: (v) =>
+				!v ||
+				(/^\d{4}-\d\d-\d\d$/.test(v) &&
+					!isNaN(Date.parse(v)) &&
+					new Date(v).toISOString().slice(0, 10) === v),
 		},
-		createdBy: {
-			type: mongoose.Schema.Types.ObjectId,
-			ref: 'User',
-			required: true,
-			index: true,
-		},
+		subtasks: [
+			{ text: { type: String, required: true, trim: true, maxlength: 200 }, done: Boolean },
+		],
+		status: { type: String, enum: ['backlog', 'todo', 'doing', 'done'], default: 'backlog' },
+		createdBy: { ...user, required: true, index: true },
+		project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', index: true, default: null },
+		assignee: { ...user, default: null },
+		activity: [{ by: String, action: String, at: { type: Date, default: Date.now } }],
+		comments: [
+			{
+				by: String,
+				text: { type: String, required: true, trim: true, maxlength: 2000 },
+				at: { type: Date, default: Date.now },
+			},
+		],
 	},
-	{ timestamps: true }
+	{ timestamps: true, optimisticConcurrency: true },
 );
-
-module.exports = mongoose.model('Task', taskSchema);
+module.exports = mongoose.model('Task', schema);
