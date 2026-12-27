@@ -1,0 +1,5053 @@
+diff --git a/README.md b/README.md
+index a7f4fb1..c5a4104 100644
+--- a/README.md
++++ b/README.md
+@@ -1,66 +1,50 @@
+-# Task Manager
++# FlowPilot
+ 
+-A MERN stack task manager — MongoDB, Express, React (Redux Toolkit), Node.js — with JWT authentication.
++A collaborative project board built with React, Redux Toolkit, Express, MongoDB and Socket.IO.
+ 
+-## Structure
++## Try the product
+ 
+-- `client/` — Vite + React frontend
+-- `server/` — Express API, Mongoose models, JWT auth middleware
++On the landing page choose **Try live demo**. Each visit creates an isolated Website launch project with eight tasks, two sample profiles and a 24-hour session. MongoDB TTL indexes expire demo records asynchronously. Use a regular account for lasting work and collaboration.
+ 
+-## Prerequisites
++1. Drag a card from Backlog to In Progress and refresh. On touchscreens drag the dotted handle or use the status selector.
++2. Open a title or Details. Assign an owner, choose a priority, set a deadline and add subtasks. Save changes. Comments post separately.
++3. Select a status or priority in Analytics to inspect its tasks. Calendar shows scheduled work. Timeline orders all tasks by deadline.
++4. Press Cmd+K or Ctrl+K to switch views, create a task or change themes. The theme and last selected project persist in this browser.
+ 
+-- Node.js 18+
+-- MongoDB running locally at `mongodb://127.0.0.1:27017`
++## Development
+ 
+-## Setup
++Use Node.js 22 or later, npm and a running MongoDB instance. Local development defaults to MongoDB on 127.0.0.1 port 27017, database taskmanager. Existing tasks without a project appear under Personal.
+ 
+-Install dependencies for the root (dev tools), the server, and the client:
+-
+-```bash
+-npm install
+-npm --prefix server install
+-npm --prefix client install
+-```
+-
+-Create your environment files:
+-
+-```bash
+-cp .env.example .env
+-cp client/.env.example client/.env
++```sh
++npm ci
++npm ci --prefix server
++npm ci --prefix client
++cp -n .env.example .env
++npm run dev
+ ```
+ 
+-Edit `.env` and set a real `JWT_SECRET` (any long random string).
++Set your own JWT_SECRET in the root .env file. Open http://localhost:5173. Vite proxies the API and Socket.IO to port 4000. If using another port update client/vite.config.js as well. Leave VITE_API_URL unset for same-origin operation.
+ 
+-## Run (development)
++## Collaboration model
+ 
+-```bash
+-npm run dev
+-```
++Personal boards are private. Create a project and open **Team** to add an existing registered user by email. The owner grants access immediately. Editors can view, create, change and delete project tasks. Adding members is owner-only. There is no email delivery. Test with two different browser profiles because tabs in one profile share a login.
+ 
+-- Frontend: http://localhost:5173
+-- API: http://localhost:4000
++Express checks membership before reading or writing project tasks. Authenticated Socket.IO connections join a per-user room. Notifications tell relevant clients to reload the active board from MongoDB. Version checks reject stale detail edits. Comments append independently. Use a single server instance for this deployment. Multiple replicas would require a shared Socket.IO adapter.
+ 
+-Run them separately if you prefer:
++## Verification
+ 
+-```bash
+-npm run server   # Express API on :4000
+-npm run client   # Vite dev server on :5173
++```sh
++npm test
++npm --prefix client run lint
++npm run build
+ ```
+ 
+-## API
++The Node test suite starts a loopback HTTP server and uses a unique flowpilot_test_ database on local MongoDB. It removes that test database on completion. It covers all status pairs, persisted edits, stale saves, project separation, two-account synchronization, assignment, comments and demo expiry metadata. Browser drag and layout checks are manual.
++
++## Production
+ 
+-| Method | Endpoint        | Body / Notes                                   |
+-| ------ | --------------- | ---------------------------------------------- |
+-| POST   | `/auth/register`| `{ username, email, password }`                |
+-| POST   | `/auth/signin`  | `{ email, password }`                          |
+-| GET    | `/task/tasks`   | Requires `Authorization: Bearer <token>`       |
+-| POST   | `/task/add`     | `{ task }`                                     |
+-| PUT    | `/task/edit/:id`| `{ task }`                                     |
+-| PUT    | `/task/:id`     | `{ direction: 'left' | 'right' }` (status move)|
+-| DELETE | `/task/:id`     | Delete a task                                  |
++Build the client first. Configure MONGO_URI for a dedicated database, JWT_SECRET for this environment, CLIENT_URL for the exact app origin and PORT for the listener. Run **npm run production** on macOS or Linux. Express serves the compiled UI, browser routes, Socket.IO and REST API together. The health endpoint is /api/health.
+ 
+-## Notes
++The included render.yaml defines one Render web service. Connect the repository as a Blueprint, supply the MongoDB connection string, and allow the service to reach MongoDB. The free service uses RENDER_EXTERNAL_URL as the allowed origin. The Blueprint generates a signing secret. Keep the client and API on the same origin. Confirm the health endpoint, load a demo and reload /taskmanager after moving a card.
+ 
+-- The client talks to the API through a Vite proxy in development (no hardcoded URLs).
+-- All task routes are protected with JWT; the token is attached automatically by the axios interceptor.
+-- The app updates state in Redux after each action instead of doing a full page reload.
++Per-IP request limits apply to registration, login and demo creation. Monitor database usage and decide on retention for regular accounts. The demo endpoint creates database records on each request.
+diff --git a/client/index.html b/client/index.html
+index 69a6805..373803f 100644
+--- a/client/index.html
++++ b/client/index.html
+@@ -1,10 +1,15 @@
+-<!DOCTYPE html>
++<!doctype html>
+ <html lang="en">
+ 	<head>
++		<script>
++			document.documentElement.dataset.theme =
++				localStorage.getItem('theme') ||
++				(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
++		</script>
+ 		<meta charset="UTF-8" />
+-		<link rel="icon" type="image/svg+xml" href="/vite.svg" />
++		<link rel="icon" type="image/svg+xml" href="/pilot.svg" />
+ 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+-		<title>Task Manager</title>
++		<title>FlowPilot</title>
+ 		<link rel="preconnect" href="https://fonts.googleapis.com" />
+ 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ 		<link
+diff --git a/client/package-lock.json b/client/package-lock.json
+index 44de55f..dd18e03 100644
+--- a/client/package-lock.json
++++ b/client/package-lock.json
+@@ -10,12 +10,14 @@
+ 			"dependencies": {
+ 				"@reduxjs/toolkit": "^2.0.1",
+ 				"axios": "^1.4.0",
++				"prop-types": "^15.8.1",
+ 				"react": "^18.2.0",
+ 				"react-dom": "^18.2.0",
+ 				"react-icons": "^4.10.1",
+ 				"react-redux": "^9.1.0",
+ 				"react-router-dom": "^6.14.1",
+-				"react-toastify": "^8.1.0"
++				"react-toastify": "^8.1.0",
++				"socket.io-client": "^4.8.4"
+ 			},
+ 			"devDependencies": {
+ 				"@vitejs/plugin-react": "^4.0.0",
+@@ -917,6 +919,12 @@
+ 			"dev": true,
+ 			"license": "MIT"
+ 		},
++		"node_modules/@socket.io/component-emitter": {
++			"version": "3.1.2",
++			"resolved": "https://registry.npmjs.org/@socket.io/component-emitter/-/component-emitter-3.1.2.tgz",
++			"integrity": "sha512-9BCxFwvbGg/RsZK9tjXd8s4UcwR0MWeFQ1XEKIQVVvAGJyINdrqKMcTRyLoK8Rse1GjzLV9cwjWV1olXRWEXVA==",
++			"license": "MIT"
++		},
+ 		"node_modules/@standard-schema/spec": {
+ 			"version": "1.1.0",
+ 			"resolved": "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz",
+@@ -1664,6 +1672,28 @@
+ 			"dev": true,
+ 			"license": "ISC"
+ 		},
++		"node_modules/engine.io-client": {
++			"version": "6.6.9",
++			"resolved": "https://registry.npmjs.org/engine.io-client/-/engine.io-client-6.6.9.tgz",
++			"integrity": "sha512-SW56tqPLLcpG30Jgq0wWmVrV7RPNmREu7H4u0OAxU8XBcuZW8QAZdILWX/tJlX1QrfzhbSU5Zdk5QQEuwuTqOQ==",
++			"license": "MIT",
++			"dependencies": {
++				"@socket.io/component-emitter": "~3.1.0",
++				"debug": "~4.4.1",
++				"engine.io-parser": "~5.2.1",
++				"ws": "^8.23.0",
++				"xmlhttprequest-ssl": "~2.1.1"
++			}
++		},
++		"node_modules/engine.io-parser": {
++			"version": "5.2.3",
++			"resolved": "https://registry.npmjs.org/engine.io-parser/-/engine.io-parser-5.2.3.tgz",
++			"integrity": "sha512-HqD3yTBfnBxIrbnM1DoD6Pcq8NECnh8d4As1Qgh0z5Gg3jRRIqijury0CL3ghu/edArpUYiYqQiDUQBIs4np3Q==",
++			"license": "MIT",
++			"engines": {
++				"node": ">=10.0.0"
++			}
++		},
+ 		"node_modules/es-abstract": {
+ 			"version": "1.24.2",
+ 			"resolved": "https://registry.npmjs.org/es-abstract/-/es-abstract-1.24.2.tgz",
+@@ -3396,7 +3426,6 @@
+ 			"version": "4.1.1",
+ 			"resolved": "https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz",
+ 			"integrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
+-			"dev": true,
+ 			"license": "MIT",
+ 			"engines": {
+ 				"node": ">=0.10.0"
+@@ -3689,7 +3718,6 @@
+ 			"version": "15.8.1",
+ 			"resolved": "https://registry.npmjs.org/prop-types/-/prop-types-15.8.1.tgz",
+ 			"integrity": "sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==",
+-			"dev": true,
+ 			"license": "MIT",
+ 			"dependencies": {
+ 				"loose-envify": "^1.4.0",
+@@ -3775,7 +3803,6 @@
+ 			"version": "16.13.1",
+ 			"resolved": "https://registry.npmjs.org/react-is/-/react-is-16.13.1.tgz",
+ 			"integrity": "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==",
+-			"dev": true,
+ 			"license": "MIT"
+ 		},
+ 		"node_modules/react-redux": {
+@@ -4246,6 +4273,34 @@
+ 				"url": "https://github.com/sponsors/ljharb"
+ 			}
+ 		},
++		"node_modules/socket.io-client": {
++			"version": "4.8.4",
++			"resolved": "https://registry.npmjs.org/socket.io-client/-/socket.io-client-4.8.4.tgz",
++			"integrity": "sha512-7wjKAvVXYOJsbmUgkWbnhPD4bFpkqrUR0++XOjpGFmqDqsqV1CI93VTraeExLxpjxEqrWgFoSRZu1ihjLWfkAA==",
++			"license": "MIT",
++			"dependencies": {
++				"@socket.io/component-emitter": "~3.1.0",
++				"debug": "~4.4.1",
++				"engine.io-client": "~6.6.1",
++				"socket.io-parser": "~4.2.4"
++			},
++			"engines": {
++				"node": ">=10.0.0"
++			}
++		},
++		"node_modules/socket.io-parser": {
++			"version": "4.2.8",
++			"resolved": "https://registry.npmjs.org/socket.io-parser/-/socket.io-parser-4.2.8.tgz",
++			"integrity": "sha512-MaEK2iu9n/P98lbHyfUbP5nOHpHjH263/awehFrMBuWGFtyc9p+UkdNDZ0/lk+YAJQQC10832Kn3KG2DXyGvwg==",
++			"license": "MIT",
++			"dependencies": {
++				"@socket.io/component-emitter": "~3.1.0",
++				"debug": "~4.4.1"
++			},
++			"engines": {
++				"node": ">=10.0.0"
++			}
++		},
+ 		"node_modules/source-map-js": {
+ 			"version": "1.2.4",
+ 			"resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz",
+@@ -4778,6 +4833,36 @@
+ 			"dev": true,
+ 			"license": "ISC"
+ 		},
++		"node_modules/ws": {
++			"version": "8.23.4",
++			"resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++			"integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++			"license": "MIT",
++			"engines": {
++				"node": ">=10.0.0"
++			},
++			"peerDependencies": {
++				"bufferutil": "^4.0.1",
++				"utf-8-validate": ">=5.0.2"
++			},
++			"peerDependenciesMeta": {
++				"bufferutil": {
++					"optional": true
++				},
++				"utf-8-validate": {
++					"optional": true
++				}
++			}
++		},
++		"node_modules/xmlhttprequest-ssl": {
++			"version": "2.1.3",
++			"resolved": "https://registry.npmjs.org/xmlhttprequest-ssl/-/xmlhttprequest-ssl-2.1.3.tgz",
++			"integrity": "sha512-M6UMVO8dVCAxBudZ02FsKGXXxp//bKBqockRsXq81w4jfpvJuODR/6ZusSFeKma+5ozKgH3zeUKWyytaAP9eAA==",
++			"license": "MIT",
++			"engines": {
++				"node": ">=0.4.0"
++			}
++		},
+ 		"node_modules/yallist": {
+ 			"version": "3.1.1",
+ 			"resolved": "https://registry.npmjs.org/yallist/-/yallist-3.1.1.tgz",
+diff --git a/client/package.json b/client/package.json
+index 69ed049..e6d7eb1 100644
+--- a/client/package.json
++++ b/client/package.json
+@@ -12,12 +12,14 @@
+ 	"dependencies": {
+ 		"@reduxjs/toolkit": "^2.0.1",
+ 		"axios": "^1.4.0",
++		"prop-types": "^15.8.1",
+ 		"react": "^18.2.0",
+ 		"react-dom": "^18.2.0",
+ 		"react-icons": "^4.10.1",
+ 		"react-redux": "^9.1.0",
+ 		"react-router-dom": "^6.14.1",
+-		"react-toastify": "^8.1.0"
++		"react-toastify": "^8.1.0",
++		"socket.io-client": "^4.8.4"
+ 	},
+ 	"devDependencies": {
+ 		"@vitejs/plugin-react": "^4.0.0",
+diff --git a/client/public/pilot.svg b/client/public/pilot.svg
+new file mode 100644
+index 0000000..6ffb6f0
+--- /dev/null
++++ b/client/public/pilot.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#3264fa"/><path fill="#fff" d="M6 17 34 7 23 34l-4-11 9-10-11 8z"/><path fill="#a4eaff" d="m16 23 2 5-5 4z"/></svg>
+diff --git a/client/src/App.jsx b/client/src/App.jsx
+index 99ec6aa..a8e78d0 100644
+--- a/client/src/App.jsx
++++ b/client/src/App.jsx
+@@ -1,59 +1,79 @@
++import { useEffect } from 'react';
+ import Header from './components/header/Header';
+ import Sidebar from './components/sidebar/Sidebar';
+ import Signin from './components/registration/Signin';
+ import Signup from './components/registration/Signup';
+-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
+-
++import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
+ import Home from './pages/home/Home';
+ import TaskManager from './pages/taskmanagement/TaskManager';
+ import Dashboard from './pages/dashboard/Dashboard';
+-import RequireAuth from './utils/RequireAuth';
+-import { useSelector } from 'react-redux';
++import { useSelector, useDispatch } from 'react-redux';
+ import { ToastContainer } from 'react-toastify';
+-
+-function App() {
+-	const currentUser = useSelector((state) => state.auth.currentUser);
+-
++import { io } from 'socket.io-client';
++import { getAllTasks, loadProjects } from './redux/taskSlice';
++export default function App() {
++	const user = useSelector((s) => s.auth.currentUser);
++	const { active, error, loading } = useSelector((s) => s.task);
++	const dispatch = useDispatch();
++	useEffect(() => {
++		if (user) dispatch(loadProjects(true));
++		const sync = (e) => {
++			if (e.key === 'auth') window.location.reload();
++		};
++		window.addEventListener('storage', sync);
++		return () => window.removeEventListener('storage', sync);
++	}, [user, dispatch]);
++	useEffect(() => {
++		if (!user) return;
++		const socket = io(import.meta.env.VITE_API_URL || window.location.origin, {
++			auth: { token: user.token },
++		});
++		socket.on('tasks', (id) => {
++			if (id === active) dispatch(getAllTasks());
++		});
++		socket.on('projects', () => dispatch(loadProjects()));
++		socket.io.on('reconnect', () => dispatch(loadProjects()));
++		return () => {
++			socket.io.off('reconnect');
++			socket.disconnect();
++		};
++	}, [user, active, dispatch]);
+ 	return (
+-		<div className='app'>
+-			<Router>
+-				<Header />
+-				<div className='app__main'>
+-					{currentUser?.token && <Sidebar />}
+-					<main className='app__content'>
+-						<ToastContainer position='top-right' autoClose={3000} />
++		<BrowserRouter>
++			<Header />
++			<div className="app__main">
++				{user && <Sidebar />}
++				<main className="app__content">
++					<ToastContainer position="bottom-right" autoClose={2600} />
++					{user ? (
++						loading ? (
++							<div className="skeleton" role="status">
++								Loading workspace…
++							</div>
++						) : error ? (
++							<div className="board">
++								{error}
++								<button onClick={() => dispatch(loadProjects())}>Retry</button>
++							</div>
++						) : (
++							<Routes key={active}>
++								<Route path="/taskmanager" element={<TaskManager />} />
++								{['dashboard', 'calendar', 'timeline'].map((path) => (
++									<Route key={path} path={'/' + path} element={<Dashboard key={path} />} />
++								))}
++								<Route path="*" element={<Navigate to="/taskmanager" replace />} />
++							</Routes>
++						)
++					) : (
+ 						<Routes>
+-							<Route path='/' element={<Home />} />
+-							<Route
+-								path='/signin'
+-								element={!currentUser ? <Signin /> : <Dashboard />}
+-							/>
+-							<Route
+-								path='/signup'
+-								element={!currentUser ? <Signup /> : <Dashboard />}
+-							/>
+-							<Route
+-								path='/taskmanager'
+-								element={
+-									<RequireAuth>
+-										<TaskManager />
+-									</RequireAuth>
+-								}
+-							/>
+-							<Route
+-								path='/dashboard'
+-								element={
+-									<RequireAuth>
+-										<Dashboard />
+-									</RequireAuth>
+-								}
+-							/>
++							<Route path="/" element={<Home />} />
++							<Route path="/signin" element={<Signin />} />
++							<Route path="/signup" element={<Signup />} />
++							<Route path="*" element={<Navigate to="/signin" replace />} />
+ 						</Routes>
+-					</main>
+-				</div>
+-			</Router>
+-		</div>
++					)}
++				</main>
++			</div>
++		</BrowserRouter>
+ 	);
+ }
+-
+-export default App;
+\ No newline at end of file
+diff --git a/client/src/api.js b/client/src/api.js
+index 0709a77..22886a0 100644
+--- a/client/src/api.js
++++ b/client/src/api.js
+@@ -26,9 +26,10 @@ api.interceptors.response.use(
+ 	(error) => {
+ 		if (error.response?.status === 401) {
+ 			localStorage.removeItem('auth');
++			window.location.replace('/signin');
+ 		}
+ 		return Promise.reject(error);
+-	}
++	},
+ );
+ 
+ export default api;
+diff --git a/client/src/board.js b/client/src/board.js
+new file mode 100644
+index 0000000..daf12d0
+--- /dev/null
++++ b/client/src/board.js
+@@ -0,0 +1,22 @@
++export const statuses = [
++	['backlog', 'Backlog', '#8494ac'],
++	['todo', 'To Do', '#4783ff'],
++	['doing', 'In Progress', '#f4a427'],
++	['done', 'Done', '#17ba90'],
++].map(([key, label, color]) => ({ key, label, color }));
++export const priorities = ['Low', 'Medium', 'High', 'Urgent'];
++export const issueKey = (t) => 'FP-' + t._id.slice(-6).toUpperCase();
++export const dateKey = (d) =>
++	[
++		d.getFullYear(),
++		String(d.getMonth() + 1).padStart(2, '0'),
++		String(d.getDate()).padStart(2, '0'),
++	].join('-');
++export const overdue = (t) => !!t.due && t.due < dateKey(new Date()) && t.status !== 'done';
++export const fmt = (iso) =>
++	new Date(iso + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
++
++export function initials(name) {
++	const parts = name.trim().split(/\s+/);
++	return (parts.length > 1 ? parts[0][0] + parts.at(-1)[0] : name.slice(0, 2)).toUpperCase();
++}
+diff --git a/client/src/components/Team.jsx b/client/src/components/Team.jsx
+new file mode 100644
+index 0000000..1279f30
+--- /dev/null
++++ b/client/src/components/Team.jsx
+@@ -0,0 +1,64 @@
++import { initials } from '../board';
++import { useRef, useState } from 'react';
++import { FiUsers, FiX } from 'react-icons/fi';
++import { useSelector, useDispatch } from 'react-redux';
++import { currentProject, loadProjects } from '../redux/taskSlice';
++import api from '../api';
++export default function Team() {
++	const project = useSelector(currentProject),
++		user = useSelector((s) => s.auth.currentUser);
++	const modal = useRef(),
++		dispatch = useDispatch();
++	const [info, set] = useState('');
++	async function add(e) {
++		e.preventDefault();
++		const form = e.currentTarget;
++		try {
++			await api.post('/task/projects/' + project._id + '/members', { email: form.email.value });
++			await dispatch(loadProjects());
++			form.reset();
++			set('Member added');
++		} catch (err) {
++			set(err.response?.data?.message || 'Unable to add member');
++		}
++	}
++	return (
++		<>
++			<button onClick={() => modal.current.showModal()}>
++				<FiUsers />
++				Team · {project.members.length + 1}
++			</button>
++			<dialog ref={modal}>
++				<div className="stack">
++					<div className="row">
++						<h2>Project team</h2>
++						<div className="spacer" />
++						<button title="Close" onClick={() => modal.current.close()}>
++							<FiX />
++						</button>
++					</div>
++					{[project.owner, ...project.members].map((u) => (
++						<div className="row" key={u._id}>
++							<span className="avatar">{initials(u.username)}</span>
++							{u.username}
++							<div className="spacer" />
++							<small>{u._id === project.owner._id ? 'Owner' : 'Editor'}</small>
++						</div>
++					))}
++					{user.demo && <p>Use a regular account to add members.</p>}
++					{!user.demo && user.id === project.owner._id && (
++						<form className="stack" onSubmit={add}>
++							<p>Registered members can view, edit and delete tasks in this project.</p>
++							<label>
++								Member email
++								<input name="email" type="email" required />
++							</label>
++							<button className="btn--primary">Add member</button>
++							<p role="status">{info}</p>
++						</form>
++					)}
++				</div>
++			</dialog>
++		</>
++	);
++}
+diff --git a/client/src/components/header/Header.jsx b/client/src/components/header/Header.jsx
+index a7f1f05..d3d842d 100644
+--- a/client/src/components/header/Header.jsx
++++ b/client/src/components/header/Header.jsx
+@@ -1,67 +1,123 @@
++import { initials } from '../../board';
++import { useEffect, useRef, useState } from 'react';
+ import { useSelector, useDispatch } from 'react-redux';
+-import { Link, useNavigate } from 'react-router-dom';
+-import { FaJira } from 'react-icons/fa';
+-import { FiPlus } from 'react-icons/fi';
++import { Link, NavLink, useNavigate } from 'react-router-dom';
++import { FiMoon, FiSun, FiPlus, FiMenu, FiLogOut, FiSearch } from 'react-icons/fi';
+ import { logout } from '../../redux/authSlice';
+ 
+-const Header = () => {
+-	const dispatch = useDispatch();
+-	const navigate = useNavigate();
+-	const { currentUser } = useSelector((state) => state.auth);
+-
+-	const handleLogout = (e) => {
+-		e.preventDefault();
+-		dispatch(logout());
+-		navigate('/signin');
++export default function Header() {
++	const user = useSelector((s) => s.auth.currentUser);
++	const dispatch = useDispatch(),
++		navigate = useNavigate(),
++		palette = useRef();
++	const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
++	const [query, setQuery] = useState('');
++	const toggle = () => {
++		const mode = dark ? 'light' : 'dark';
++		document.documentElement.dataset.theme = mode;
++		localStorage.setItem('theme', mode);
++		setDark(!dark);
+ 	};
+-
+-	const initials = (currentUser?.username || '?').slice(0, 2).toUpperCase();
+-
++	const open = () => {
++		setQuery('');
++		palette.current.showModal();
++	};
++	useEffect(() => {
++		const key = (e) => {
++			if (user && (e.metaKey || e.ctrlKey) && e.key === 'k') {
++				e.preventDefault();
++				open();
++			}
++		};
++		window.addEventListener('keydown', key);
++		return () => window.removeEventListener('keydown', key);
++	}, [user]);
++	const commands = [
++		['Open board', '/taskmanager'],
++		['View analytics', '/dashboard'],
++		['Create task', '/taskmanager?create=backlog'],
++		['Open calendar', '/calendar'],
++		['Open timeline', '/timeline'],
++		['Toggle theme', null],
++	].filter(([name]) => name.toLowerCase().includes(query.toLowerCase()));
+ 	return (
+-		<header className='topnav'>
+-			<div className='topnav__left'>
+-				<Link to='/' className='topnav__brand'>
+-					<FaJira />
+-					Task Manager
+-				</Link>
+-				{currentUser?.token && (
+-					<nav className='topnav__nav'>
+-						<Link to='/taskmanager' className='topnav__link'>
+-							Board
+-						</Link>
+-						<Link to='/dashboard' className='topnav__link'>
+-							Dashboard
+-						</Link>
+-					</nav>
+-				)}
+-			</div>
+-			<div className='topnav__right'>
+-				{currentUser?.token ? (
+-					<>
+-						<Link to='/taskmanager' className='btn btn--nav'>
+-							<FiPlus />
+-							Create
+-						</Link>
+-						<span className='avatar' title={currentUser.username}>
+-							{initials}
+-						</span>
+-						<button className='btn btn--nav' onClick={handleLogout}>
+-							Sign out
++		<header className="topnav">
++			{user && (
++				<button title="Toggle sidebar" onClick={() => document.body.classList.toggle('collapsed')}>
++					<FiMenu />
++				</button>
++			)}
++			<Link className="brand" to="/">
++				<img src="/pilot.svg" alt="" />
++				FlowPilot
++			</Link>
++			{user && (
++				<nav>
++					<NavLink to="/taskmanager">Board</NavLink>
++					<NavLink to="/dashboard">Analytics</NavLink>
++				</nav>
++			)}
++			<div className="spacer" />
++			{user && (
++				<button title="Command menu" onClick={open}>
++					<FiSearch />
++					<kbd>⌘ K</kbd>
++				</button>
++			)}
++			<button title={dark ? 'Light mode' : 'Dark mode'} onClick={toggle}>
++				{dark ? <FiSun /> : <FiMoon />}
++			</button>
++			{user ? (
++				<>
++					<Link className="new" to="/taskmanager?create=backlog">
++						<FiPlus /> Create
++					</Link>
++					<span className="avatar" title={user.username}>
++						{initials(user.username)}
++					</span>
++					<button
++						title="Sign out"
++						onClick={() => {
++							dispatch(logout());
++							navigate('/signin');
++						}}
++					>
++						<FiLogOut />
++					</button>
++				</>
++			) : (
++				<>
++					<Link to="/signin">Sign in</Link>
++					<Link className="new" to="/signup">
++						Sign up
++					</Link>
++				</>
++			)}
++			<dialog ref={palette} aria-label="Command menu">
++				<div className="stack">
++					<input
++						placeholder="Find a command…"
++						value={query}
++						onChange={(e) => setQuery(e.target.value)}
++						onKeyDown={(e) => {
++							if (e.key === 'Enter') palette.current.querySelector('button')?.click();
++						}}
++					/>
++					{commands.map(([label, url]) => (
++						<button
++							key={label}
++							onClick={() => {
++								palette.current.close();
++								if (url) navigate(url);
++								else toggle();
++							}}
++						>
++							{label}
+ 						</button>
+-					</>
+-				) : (
+-					<>
+-						<Link to='/signin' className='btn btn--nav'>
+-							Sign in
+-						</Link>
+-						<Link to='/signup' className='btn btn--nav'>
+-							Sign up
+-						</Link>
+-					</>
+-				)}
+-			</div>
++					))}
++					{!commands.length && 'No commands found'}
++				</div>
++			</dialog>
+ 		</header>
+ 	);
+-};
+-
+-export default Header;
+\ No newline at end of file
++}
+diff --git a/client/src/components/registration/Signin.jsx b/client/src/components/registration/Signin.jsx
+index 423f617..efb8896 100644
+--- a/client/src/components/registration/Signin.jsx
++++ b/client/src/components/registration/Signin.jsx
+@@ -1,7 +1,6 @@
+ import { useState } from 'react';
+ import { useDispatch, useSelector } from 'react-redux';
+ import { useNavigate, Link } from 'react-router-dom';
+-import { FaJira } from 'react-icons/fa';
+ import { signin } from '../../redux/authSlice';
+ 
+ const Signin = () => {
+@@ -11,58 +10,57 @@ const Signin = () => {
+ 
+ 	const [state, setState] = useState({ email: '', password: '' });
+ 
+-	const handleChange = (e) =>
+-		setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
++	const handleChange = (e) => setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+ 
+ 	const handleSubmit = async (e) => {
+ 		e.preventDefault();
+ 		try {
+ 			await dispatch(signin(state));
+-			navigate('/dashboard');
++			navigate('/taskmanager');
+ 		} catch {
+ 			// error toast is shown inside the slice
+ 		}
+ 	};
+ 
+ 	return (
+-		<div className='auth'>
+-			<div className='auth-card'>
+-				<div className='auth-card__logo'>
+-					<FaJira />
++		<div className="auth">
++			<div className="auth-card">
++				<div className="auth-card__logo">
++					<img width="48" src="/pilot.svg" alt="" />
+ 					<h1>Sign in</h1>
+-					<p>Welcome back to Task Manager</p>
++					<p>Welcome back to FlowPilot</p>
+ 				</div>
+ 				<form onSubmit={handleSubmit}>
+-					<div className='field'>
+-						<label htmlFor='email'>Email</label>
++					<div className="field">
++						<label htmlFor="email">Email</label>
+ 						<input
+-							id='email'
+-							type='email'
+-							name='email'
++							id="email"
++							type="email"
++							name="email"
+ 							value={state.email}
+-							placeholder='you@example.com'
++							placeholder="you@example.com"
+ 							onChange={handleChange}
+-							autoComplete='email'
++							autoComplete="email"
+ 						/>
+ 					</div>
+-					<div className='field'>
+-						<label htmlFor='password'>Password</label>
++					<div className="field">
++						<label htmlFor="password">Password</label>
+ 						<input
+-							id='password'
+-							type='password'
+-							name='password'
++							id="password"
++							type="password"
++							name="password"
+ 							value={state.password}
+-							placeholder='••••••••'
++							placeholder="••••••••"
+ 							onChange={handleChange}
+-							autoComplete='current-password'
++							autoComplete="current-password"
+ 						/>
+ 					</div>
+-					<button className='btn btn--primary btn--block' disabled={isLoading}>
++					<button className="btn btn--primary btn--block" disabled={isLoading}>
+ 						{isLoading ? 'Signing in…' : 'Sign in'}
+ 					</button>
+ 				</form>
+-				<div className='auth-card__footer'>
+-					New here? <Link to='/signup'>Create an account</Link>
++				<div className="auth-card__footer">
++					New here? <Link to="/signup">Create an account</Link>
+ 				</div>
+ 			</div>
+ 		</div>
+diff --git a/client/src/components/registration/Signup.jsx b/client/src/components/registration/Signup.jsx
+index f183be0..9cf196d 100644
+--- a/client/src/components/registration/Signup.jsx
++++ b/client/src/components/registration/Signup.jsx
+@@ -1,7 +1,6 @@
+ import { useState } from 'react';
+ import { useDispatch, useSelector } from 'react-redux';
+ import { useNavigate, Link } from 'react-router-dom';
+-import { FaJira } from 'react-icons/fa';
+ import { register } from '../../redux/authSlice';
+ 
+ const Signup = () => {
+@@ -11,8 +10,7 @@ const Signup = () => {
+ 
+ 	const [state, setState] = useState({ email: '', password: '', username: '' });
+ 
+-	const handleChange = (e) =>
+-		setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
++	const handleChange = (e) => setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+ 
+ 	const handleSubmit = async (e) => {
+ 		e.preventDefault();
+@@ -25,56 +23,56 @@ const Signup = () => {
+ 	};
+ 
+ 	return (
+-		<div className='auth'>
+-			<div className='auth-card'>
+-				<div className='auth-card__logo'>
+-					<FaJira />
++		<div className="auth">
++			<div className="auth-card">
++				<div className="auth-card__logo">
++					<img width="48" src="/pilot.svg" alt="" />
+ 					<h1>Create your account</h1>
+ 					<p>Start organizing your work in minutes</p>
+ 				</div>
+ 				<form onSubmit={handleSubmit}>
+-					<div className='field'>
+-						<label htmlFor='username'>Full name</label>
++					<div className="field">
++						<label htmlFor="username">Full name</label>
+ 						<input
+-							id='username'
+-							type='text'
+-							name='username'
++							id="username"
++							type="text"
++							name="username"
+ 							value={state.username}
+-							placeholder='Jane Doe'
++							placeholder="Jane Doe"
+ 							onChange={handleChange}
+-							autoComplete='name'
++							autoComplete="name"
+ 						/>
+ 					</div>
+-					<div className='field'>
+-						<label htmlFor='email'>Email</label>
++					<div className="field">
++						<label htmlFor="email">Email</label>
+ 						<input
+-							id='email'
+-							type='email'
+-							name='email'
++							id="email"
++							type="email"
++							name="email"
+ 							value={state.email}
+-							placeholder='you@example.com'
++							placeholder="you@example.com"
+ 							onChange={handleChange}
+-							autoComplete='email'
++							autoComplete="email"
+ 						/>
+ 					</div>
+-					<div className='field'>
+-						<label htmlFor='password'>Password</label>
++					<div className="field">
++						<label htmlFor="password">Password</label>
+ 						<input
+-							id='password'
+-							type='password'
+-							name='password'
++							id="password"
++							type="password"
++							name="password"
+ 							value={state.password}
+-							placeholder='At least 6 characters'
++							placeholder="At least 6 characters"
+ 							onChange={handleChange}
+-							autoComplete='new-password'
++							autoComplete="new-password"
+ 						/>
+ 					</div>
+-					<button className='btn btn--primary btn--block' disabled={isLoading}>
++					<button className="btn btn--primary btn--block" disabled={isLoading}>
+ 						{isLoading ? 'Signing up…' : 'Sign up'}
+ 					</button>
+ 				</form>
+-				<div className='auth-card__footer'>
+-					Already have an account? <Link to='/signin'>Sign in</Link>
++				<div className="auth-card__footer">
++					Already have an account? <Link to="/signin">Sign in</Link>
+ 				</div>
+ 			</div>
+ 		</div>
+diff --git a/client/src/components/sidebar/Sidebar.jsx b/client/src/components/sidebar/Sidebar.jsx
+index 265bf70..cb909e0 100644
+--- a/client/src/components/sidebar/Sidebar.jsx
++++ b/client/src/components/sidebar/Sidebar.jsx
+@@ -1,39 +1,88 @@
+-import { useSelector } from 'react-redux';
+-import { NavLink } from 'react-router-dom';
+-import { MdViewKanban, MdDashboard } from 'react-icons/md';
+-
+-const Sidebar = () => {
+-	const { currentUser } = useSelector((state) => state.auth);
+-	const initials = (currentUser?.username || 'TM').slice(0, 2).toUpperCase();
++import { initials } from '../../board';
++import { useRef } from 'react';
++import { useSelector, useDispatch } from 'react-redux';
++import { NavLink, useNavigate } from 'react-router-dom';
++import { FiBarChart2, FiCalendar, FiColumns, FiPlus, FiUser, FiLayers } from 'react-icons/fi';
++import { createProject, selectProject } from '../../redux/taskSlice';
+ 
++export default function Sidebar() {
++	const { projects, active } = useSelector((s) => s.task);
++	const user = useSelector((s) => s.auth.currentUser);
++	const dispatch = useDispatch(),
++		nav = useNavigate(),
++		modal = useRef();
++	function close() {
++		if (matchMedia('(max-width:1000px)').matches) document.body.classList.remove('collapsed');
++	}
++	function board() {
++		close();
++		nav('/taskmanager');
++	}
+ 	return (
+-		<aside className='sidebar'>
+-			<div className='sidebar__project'>
+-				<span className='project-avatar'>{initials}</span>
++		<aside className="sidebar">
++			<div className="sidebar__project">
++				<span className="project-avatar">{initials(user.username)}</span>
+ 				<div>
+-					<div className='sidebar__project-name'>Task Manager</div>
+-					<div className='sidebar__project-type'>Software project</div>
++					{user.username}
++					<div className="sidebar__project-type">{user.demo ? '24-hour demo' : 'Workspace'}</div>
+ 				</div>
+ 			</div>
+-
+-			<div className='sidebar__section'>Planning</div>
+-
+-			<NavLink
+-				to='/taskmanager'
+-				className={({ isActive }) => `sidebar__item${isActive ? ' active' : ''}`}
+-			>
+-				<MdViewKanban />
+-				Board
+-			</NavLink>
+-			<NavLink
+-				to='/dashboard'
+-				className={({ isActive }) => `sidebar__item${isActive ? ' active' : ''}`}
+-			>
+-				<MdDashboard />
+-				Dashboard
+-			</NavLink>
++			<div className="sidebar__section">Planning</div>
++			{[
++				['/taskmanager', FiColumns, 'Board'],
++				['/dashboard', FiBarChart2, 'Analytics'],
++				['/calendar', FiCalendar, 'Calendar'],
++				['/timeline', FiLayers, 'Timeline'],
++			].map(([url, Icon, name]) => (
++				<NavLink key={url} onClick={close} className="sidebar__item" to={url}>
++					<Icon />
++					{name}
++				</NavLink>
++			))}
++			<div className="sidebar__section">Projects</div>
++			{[{ _id: '', name: 'Personal' }, ...projects].map((p) => (
++				<button
++					key={p._id}
++					className={'sidebar__item ' + (p._id === active ? 'active' : '')}
++					onClick={() => {
++						dispatch(selectProject(p._id));
++						board();
++					}}
++				>
++					{p._id ? <span className="dot" /> : <FiUser />}
++					{p.name}
++				</button>
++			))}
++			<button className="sidebar__item" onClick={() => modal.current.showModal()}>
++				<FiPlus />
++				New project
++			</button>
++			<dialog ref={modal}>
++				<form
++					className="stack"
++					onSubmit={async (e) => {
++						e.preventDefault();
++						const form = e.currentTarget;
++						if (await dispatch(createProject(form.project.value))) {
++							modal.current.close();
++							form.reset();
++							board();
++						}
++					}}
++				>
++					<h2>New project</h2>
++					<label>
++						Project name
++						<input name="project" required maxLength={60} />
++					</label>
++					<div className="row">
++						<button className="btn--primary">Create project</button>
++						<button type="button" onClick={() => modal.current.close()}>
++							Cancel
++						</button>
++					</div>
++				</form>
++			</dialog>
+ 		</aside>
+ 	);
+-};
+-
+-export default Sidebar;
++}
+diff --git a/client/src/components/taskmanager/Details.jsx b/client/src/components/taskmanager/Details.jsx
+new file mode 100644
+index 0000000..d63b0ab
+--- /dev/null
++++ b/client/src/components/taskmanager/Details.jsx
+@@ -0,0 +1,248 @@
++import PropTypes from 'prop-types';
++import { useEffect, useRef, useState } from 'react';
++import { useDispatch, useSelector } from 'react-redux';
++import { useSearchParams } from 'react-router-dom';
++import { FiX, FiTrash2, FiPlus } from 'react-icons/fi';
++import { changeTask, currentProject } from '../../redux/taskSlice';
++import { statuses, priorities, issueKey } from '../../board';
++
++export default function Details() {
++	const [params, set] = useSearchParams();
++	const { AllTasks, loading } = useSelector((s) => s.task);
++	const item = AllTasks.find((t) => t._id === params.get('edit'));
++	const creating = params.get('create');
++	if (loading || (!item && !creating)) return null;
++	return (
++		<Editor
++			key={item?._id || creating}
++			item={item}
++			initial={creating}
++			close={() => set({}, { replace: true })}
++		/>
++	);
++}
++Editor.propTypes = { item: PropTypes.object, initial: PropTypes.string, close: PropTypes.func };
++function Editor({ item, initial, close }) {
++	const project = useSelector(currentProject);
++	const ref = useRef(),
++		dispatch = useDispatch();
++	const [checks, update] = useState(item?.subtasks || []);
++	const [draft, type] = useState('');
++	const [failure, report] = useState('');
++	const [busy, working] = useState(false);
++	const [version] = useState(item?.__v);
++	const [remove, confirm] = useState(false);
++	const [comment, write] = useState('');
++	useEffect(() => {
++		ref.current.showModal();
++	}, []);
++	const add = () => {
++		if (draft.trim()) {
++			update([...checks, { text: draft.trim(), done: false }]);
++			type('');
++		}
++	};
++	async function save(e) {
++		e.preventDefault();
++		const data = Object.fromEntries(new FormData(e.currentTarget));
++		data.assignee = data.assignee || null;
++		data.subtasks = draft.trim() ? [...checks, { text: draft.trim(), done: false }] : checks;
++		data.version = version;
++		working(true);
++		if (await dispatch(changeTask(item ? 'put' : 'post', item ? 'edit/' + item._id : 'add', data)))
++			close();
++		else
++			report(
++				'Changes could not be saved. Check your connection and reopen the task if someone else edited it.',
++			);
++		working(false);
++	}
++	return (
++		<dialog className="drawer" ref={ref} onCancel={close}>
++			<div className="row">
++				<h2>{item ? issueKey(item) : 'Create task'}</h2>
++				<span className="spacer" />
++				<button title="Close" onClick={close}>
++					<FiX />
++				</button>
++			</div>
++			<form className="stack" onSubmit={save}>
++				{failure && (
++					<p role="alert" className="late">
++						{failure}
++					</p>
++				)}
++				<label>
++					Summary
++					<input
++						name="task"
++						required
++						maxLength={240}
++						defaultValue={item?.task}
++						placeholder="What needs to be done?"
++					/>
++				</label>
++				<label>
++					Description
++					<textarea
++						name="description"
++						rows={3}
++						maxLength={5000}
++						defaultValue={item?.description}
++						placeholder="Add context or acceptance criteria"
++					/>
++				</label>
++				<div className="pair">
++					<label>
++						Status
++						<select name="status" defaultValue={item?.status || initial}>
++							{statuses.map((s) => (
++								<option key={s.key} value={s.key}>
++									{s.label}
++								</option>
++							))}
++						</select>
++					</label>
++					<label>
++						Priority
++						<select name="priority" defaultValue={item?.priority || 'Medium'}>
++							{priorities.map((v) => (
++								<option key={v}>{v}</option>
++							))}
++						</select>
++					</label>
++					<label>
++						Due date
++						<input type="date" name="due" defaultValue={item?.due} />
++					</label>
++					<label>
++						Label
++						<input name="label" maxLength={32} placeholder="Design" defaultValue={item?.label} />
++					</label>
++				</div>
++				{project && (
++					<label>
++						Assignee
++						<select name="assignee" defaultValue={item?.assignee || ''}>
++							<option value="">Unassigned</option>
++							{[project.owner, ...project.members].map((u) => (
++								<option key={u._id} value={u._id}>
++									{u.username}
++								</option>
++							))}
++						</select>
++					</label>
++				)}
++				<strong>
++					Subtasks · {checks.filter((c) => c.done).length}/{checks.length}
++				</strong>
++				{checks.map((c, i) => (
++					<div className="row" key={i}>
++						<label className="row">
++							<input
++								type="checkbox"
++								checked={!!c.done}
++								onChange={() =>
++									update(checks.map((v, j) => (i === j ? { ...v, done: !v.done } : v)))
++								}
++							/>
++							{c.text}
++						</label>
++						<button
++							type="button"
++							title="Remove subtask"
++							onClick={() => update(checks.filter((_, j) => i !== j))}
++						>
++							<FiX />
++						</button>
++					</div>
++				))}
++				<div className="row">
++					<input
++						value={draft}
++						maxLength={200}
++						placeholder="Add a subtask"
++						onChange={(e) => type(e.target.value)}
++						onKeyDown={(e) => {
++							if (e.key === 'Enter') {
++								e.preventDefault();
++								add();
++							}
++						}}
++					/>
++					<button type="button" title="Add subtask" onClick={add}>
++						<FiPlus />
++					</button>
++				</div>
++				<div className="row">
++					<button disabled={busy} className="btn--primary">
++						{item ? 'Save changes' : 'Create task'}
++					</button>
++					<button type="button" onClick={close}>
++						Cancel
++					</button>
++					{item && (
++						<button title="Delete" type="button" className="late" onClick={() => confirm(true)}>
++							<FiTrash2 />
++						</button>
++					)}
++				</div>
++				{remove && (
++					<div className="row">
++						Delete this task?
++						<button
++							type="button"
++							className="late"
++							onClick={async () => {
++								if (await dispatch(changeTask('delete', item._id))) close();
++							}}
++						>
++							Delete task
++						</button>
++						<button type="button" onClick={() => confirm(false)}>
++							Keep
++						</button>
++					</div>
++				)}
++			</form>
++			{item && (
++				<div className="stack">
++					<h3>Comments</h3>
++					{item.comments?.map((c) => (
++						<div key={c._id}>
++							<strong>{c.by}</strong> · {new Date(c.at).toLocaleString()}
++							<p>{c.text}</p>
++						</div>
++					))}
++					<form
++						className="row"
++						onSubmit={async (e) => {
++							e.preventDefault();
++							if (await dispatch(changeTask('post', 'comment/' + item._id, { text: comment })))
++								write('');
++						}}
++					>
++						<input
++							placeholder="Write a comment"
++							maxLength={2000}
++							value={comment}
++							onChange={(e) => write(e.target.value)}
++						/>
++						<button disabled={!comment.trim()}>Post</button>
++					</form>
++					<h3>Activity</h3>
++					{item.activity
++						?.slice()
++						.reverse()
++						.map((a) => (
++							<p key={a._id}>
++								{a.by} · {a.action}
++								<br />
++								<small>{new Date(a.at).toLocaleString()}</small>
++							</p>
++						))}
++				</div>
++			)}
++		</dialog>
++	);
++}
+diff --git a/client/src/components/taskmanager/TaskCard.jsx b/client/src/components/taskmanager/TaskCard.jsx
+index feb5fd3..31ac8a0 100644
+--- a/client/src/components/taskmanager/TaskCard.jsx
++++ b/client/src/components/taskmanager/TaskCard.jsx
+@@ -1,104 +1,95 @@
+-import { useState } from 'react';
+-import { useDispatch } from 'react-redux';
+-import { BiPencil, BiTrash, BiCheck } from 'react-icons/bi';
+-import { deleteItem, editTask } from '../../redux/taskSlice';
+-
+-const STATUS_LABELS = {
+-	backlog: 'Backlog',
+-	todo: 'To Do',
+-	doing: 'In Progress',
+-	done: 'Done',
+-};
+-
+-const TaskCard = ({ item, issueKey, onDragEnd }) => {
+-	const dispatch = useDispatch();
+-	const [editing, setEditing] = useState(false);
+-	const [value, setValue] = useState(item.task);
+-	const [dragging, setDragging] = useState(false);
+-
+-	const handleDragStart = (e) => {
+-		setDragging(true);
+-		e.dataTransfer.setData(
+-			'text/plain',
+-			JSON.stringify({ id: item._id, fromStatus: item.status })
+-		);
+-		e.dataTransfer.effectAllowed = 'move';
+-	};
+-
+-	const handleDragEnd = () => {
+-		setDragging(false);
+-		if (onDragEnd) onDragEnd();
+-	};
+-
+-	const startEdit = () => {
+-		setValue(item.task);
+-		setEditing(true);
+-	};
+-
+-	const saveEdit = () => {
+-		const trimmed = value.trim();
+-		if (trimmed === item.task || trimmed.length < 10) {
+-			setEditing(false);
+-			setValue(item.task);
+-			return;
+-		}
+-		dispatch(editTask(item._id, trimmed));
+-		setEditing(false);
+-	};
+-
+-	const getStatusBadgeClass = () => {
+-		switch (item.status) {
+-			case 'backlog': return 'status-badge--backlog';
+-			case 'todo': return 'status-badge--todo';
+-			case 'doing': return 'status-badge--doing';
+-			case 'done': return 'status-badge--done';
+-			default: return '';
+-		}
+-	};
++import { initials } from '../../board';
++import PropTypes from 'prop-types';
++import { useSelector, useDispatch } from 'react-redux';
++import { FiCalendar, FiCheckSquare, FiMessageSquare } from 'react-icons/fi';
++import { moveTask, currentProject } from '../../redux/taskSlice';
++import { statuses, issueKey, fmt, overdue } from '../../board';
+ 
++export default function TaskCard({ item, onMoveStart, open }) {
++	const dispatch = useDispatch(),
++		project = useSelector(currentProject),
++		user = useSelector((s) => s.auth.currentUser);
++	const person = project
++		? [project.owner, ...project.members].find((u) => u._id === item.assignee)
++		: user;
++	const checks = item.subtasks || [];
+ 	return (
+ 		<article
+-			className={`task-card${dragging ? ' dragging' : ''}`}
+-			draggable
+-			onDragStart={handleDragStart}
+-			onDragEnd={handleDragEnd}
++			className="task-card"
++			onPointerDown={(e) => {
++				if (!e.isPrimary || e.button !== 0 || e.target.closest('button, select, input')) return;
++				if (e.pointerType === 'touch' && !e.target.closest('.drag-grip')) return;
++				onMoveStart(e, item);
++			}}
+ 		>
+-			{editing ? (
+-				<input
+-					className='task-card__input'
+-					value={value}
+-					onChange={(e) => setValue(e.target.value)}
+-					autoFocus
+-				/>
+-			) : (
+-				<h3 className='task-card__title'>{item.task}</h3>
+-			)}
+-
+-			{item.status && (
+-				<span className={`status-badge ${getStatusBadgeClass()}`}>
+-					{STATUS_LABELS[item.status] || item.status}
+-				</span>
+-			)}
+-
+-			<div className='task-card__meta'>
+-				<span className='task-card__key'>{issueKey}</span>
+-				<div className='task-card__actions'>
+-					{editing ? (
+-						<button onClick={saveEdit} title='Save'>
+-							<BiCheck />
+-						</button>
+-					) : (
+-						<button onClick={startEdit} title='Edit'>
+-							<BiPencil />
+-						</button>
+-					)}
+-					<button onClick={() => dispatch(deleteItem(item._id))} title='Delete'>
+-						<BiTrash />
+-					</button>
+-				</div>
++			<span className="drag-grip" aria-hidden="true" title="Drag to move">
++				⠿
++			</span>
++			<div className="chips">
++				<span className={'priority ' + item.priority}>{item.priority}</span>
++				{item.label && <span className="tag">{item.label}</span>}
++			</div>
++			<h3 className="task-card__title">
++				<a
++					draggable={false}
++					href={'?edit=' + item._id}
++					onClick={(e) => {
++						e.preventDefault();
++						open();
++					}}
++				>
++					{item.task}
++				</a>
++			</h3>
++			<div className="chips">
++				{item.due && (
++					<span className={overdue(item) ? 'late' : ''}>
++						<FiCalendar />
++						{fmt(item.due)}
++					</span>
++				)}
++				{!!checks.length && (
++					<span>
++						<FiCheckSquare />
++						{checks.filter((c) => c.done).length}/{checks.length}
++					</span>
++				)}
++				{!!item.comments?.length && (
++					<span>
++						<FiMessageSquare />
++						{item.comments.length}
++					</span>
++				)}
++			</div>
++			<div className="row">
++				<select
++					className={'status-badge status-badge--' + item.status}
++					aria-label={'Move ' + issueKey(item)}
++					value={item.status}
++					onChange={(e) => dispatch(moveTask(item._id, e.target.value))}
++				>
++					{statuses.map((s) => (
++						<option key={s.key} value={s.key}>
++							{s.label}
++						</option>
++					))}
++				</select>
++				<span className="spacer" />
++				{person && (
++					<span className="avatar" title={person.username}>
++						{initials(person.username)}
++					</span>
++				)}
++			</div>
++			<div className="task-card__meta">
++				{issueKey(item)}
++				<button onClick={open}>Details</button>
+ 			</div>
+ 		</article>
+ 	);
++}
++TaskCard.propTypes = {
++	item: PropTypes.object.isRequired,
++	onMoveStart: PropTypes.func.isRequired,
++	open: PropTypes.func.isRequired,
+ };
+-
+-export default TaskCard;
+\ No newline at end of file
+diff --git a/client/src/index.css b/client/src/index.css
+index 6994db2..60899a6 100644
+--- a/client/src/index.css
++++ b/client/src/index.css
+@@ -1,900 +1,795 @@
+-/* ============================================================
+-   Task Manager — Jira-inspired design system
+-   ============================================================ */
+-
+ :root {
+-	/* Brand */
+-	--nav-blue: #0747a6;
+-	--nav-blue-hover: #0052cc;
+-	--link-blue: #0052cc;
+-	--link-blue-hover: #0747a6;
+-
+-	/* Surfaces */
+-	--bg: #f4f5f7;
+-	--surface: #ffffff;
+-	--surface-hover: #fafbfc;
+-	--surface-sunken: #ebecf0;
+-
+-	/* Text */
+-	--text: #172b4d;
+-	--text-subtle: #5e6c84;
+-	--text-faint: #8993a4;
+-	--text-inverse: #ffffff;
+-
+-	/* Borders */
+-	--border: #dfe1e6;
+-	--border-strong: #c1c7d0;
+-
+-	/* Status colors */
+-	--status-backlog: #6b778c;
+-	--status-todo: #0052cc;
+-	--status-doing: #ff991f;
+-	--status-done: #00875a;
+-
+-	--status-backlog-bg: #f4f5f7;
+-	--status-todo-bg: #deebff;
+-	--status-doing-bg: #fff0b3;
+-	--status-done-bg: #e3fcef;
+-
+-	/* Effects */
+-	--radius-sm: 4px;
+-	--radius: 8px;
+-	--radius-lg: 12px;
+-	--shadow-sm: 0 1px 1px rgba(9, 30, 66, 0.13);
+-	--shadow-md: 0 4px 12px rgba(9, 30, 66, 0.15);
+-	--shadow-lg: 0 8px 24px rgba(9, 30, 66, 0.2);
+-
+-	--font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto,
+-		'Helvetica Neue', Arial, sans-serif;
+-}
+-
+-/* ---------- Reset & base ---------- */
++	--bg: #f6f8fc;
++	--panel: white;
++	--well: #edf1f7;
++	--ink: #17223d;
++	--muted: #5b6983;
++	--line: #dce3ef;
++	--accent: #2455d9;
++	--tint: #e6eeff;
++	--nav: #1846bd;
++	--shadow: 0 2px 4px #11285c0b, 0 1px 1px #11285c0a;
++	--green: #08785e;
++	--red: #be3650;
++}
++:root[data-theme='dark'] {
++	color-scheme: dark;
++	--bg: #0e1421;
++	--panel: #1b2436;
++	--well: #141c2c;
++	--ink: #edf3ff;
++	--muted: #a6b4cf;
++	--line: #2e3b55;
++	--accent: #97b8ff;
++	--tint: #243960;
++	--nav: #112c70;
++	--shadow: 0 3px 9px #0002;
++	--green: #61d8b0;
++	--red: #ff90a1;
++	--toastify-color-light: #202c42;
++	--toastify-text-color-light: white;
++}
+ * {
+-	margin: 0;
+-	padding: 0;
+ 	box-sizing: border-box;
++	margin: 0;
+ }
+-
+-html,
+-body,
+-#root {
+-	height: 100%;
+-}
+-
+ body {
+-	font-family: var(--font);
+-	font-size: 14px;
+-	line-height: 1.5;
+-	color: var(--text);
++	font:
++		14px/1.5 Inter,
++		system-ui,
++		sans-serif;
++	color: var(--ink);
+ 	background: var(--bg);
+-	-webkit-font-smoothing: antialiased;
+-	-moz-osx-font-smoothing: grayscale;
+ }
+-
+ a {
++	color: var(--accent);
+ 	text-decoration: none;
+-	color: inherit;
+ }
+-
+-li {
+-	list-style: none;
++button,
++.btn,
++.new,
++.row,
++.brand,
++.topnav,
++.topnav nav,
++.sidebar__item,
++.sidebar__project,
++.board__actions,
++.board__header,
++.column__header,
++.task-card__meta,
++.task-card__actions,
++.home,
++.progress-panel__head {
++	display: flex;
++	align-items: center;
++	gap: 10px;
+ }
+-
+-button {
+-	font-family: inherit;
++button,
++.btn,
++.new {
++	font: inherit;
++	font-weight: 600;
+ 	cursor: pointer;
++	color: inherit;
++	background: none;
++	border: 0;
++	padding: 9px 12px;
++	border-radius: 9px;
++	justify-content: center;
++	transition:
++		background 0.16s,
++		box-shadow 0.16s;
+ }
+-
+-input,
+-select,
+-textarea {
+-	font-family: inherit;
+-	font-size: 14px;
+-	color: var(--text);
+-}
+-
+-.app {
+-	min-height: 100vh;
+-	display: flex;
+-	flex-direction: column;
+-}
+-
+-.app__main {
+-	flex: 1;
+-	display: flex;
+-	min-height: 0;
++button:hover,
++.btn:hover,
++.sidebar__item:hover {
++	background: var(--well);
+ }
+-
+-.app__content {
+-	flex: 1;
+-	overflow-y: auto;
+-	display: flex;
+-	flex-direction: column;
+-	min-height: 0;
+-}
+-
+-/* ============================================================
+-   Buttons
+-   ============================================================ */
+-.btn {
+-	display: inline-flex;
+-	align-items: center;
+-	gap: 6px;
+-	border: 1px solid transparent;
+-	border-radius: var(--radius-sm);
+-	padding: 8px 14px;
+-	font-size: 14px;
+-	font-weight: 500;
+-	line-height: 1;
+-	transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+-	white-space: nowrap;
++button:disabled {
++	opacity: 0.5;
++	cursor: default;
+ }
+-
+-.btn:disabled {
+-	opacity: 0.6;
+-	cursor: not-allowed;
++svg {
++	flex: none;
++	font-size: 18px;
+ }
+-
+ .btn--primary {
+-	background: var(--link-blue);
+-	color: #fff;
++	background: #2b5de9;
++	color: white;
++	box-shadow: 0 2px 4px #1749b51f;
+ }
+ .btn--primary:hover {
+-	background: var(--link-blue-hover);
+-}
+-
+-.btn--secondary {
+-	background: var(--surface);
+-	color: var(--text);
+-	border-color: var(--border);
+-	box-shadow: var(--shadow-sm);
+-}
+-.btn--secondary:hover {
+-	background: var(--surface-hover);
+-}
+-
+-.btn--ghost {
+-	background: transparent;
+-	color: var(--text-subtle);
+-}
+-.btn--ghost:hover {
+-	background: rgba(9, 30, 66, 0.06);
+-	color: var(--text);
+-}
+-
+-.btn--nav {
+-	background: rgba(255, 255, 255, 0.14);
+-	color: var(--text-inverse);
+-}
+-.btn--nav:hover {
+-	background: rgba(255, 255, 255, 0.26);
+-}
+-
+-.text-white {
+-	color: #fff;
+-}
+-
+-.btn--danger {
+-	background: transparent;
+-	color: var(--text-subtle);
+-}
+-.btn--danger:hover {
+-	background: #ffebe6;
+-	color: #de350b;
+-}
+-
+-.btn--block {
++	background: #1846bd;
++}
++input,
++textarea,
++select {
++	font: inherit;
++	min-width: 0;
+ 	width: 100%;
+-	justify-content: center;
++	border: 1px solid var(--line);
++	background: var(--panel);
++	color: var(--ink);
++	border-radius: 9px;
++	padding: 10px 12px;
+ }
+-
+-/* ============================================================
+-   Jira-style top navigation
+-   ============================================================ */
+-.topnav {
+-	background: var(--nav-blue);
+-	color: var(--text-inverse);
+-	display: flex;
+-	align-items: center;
+-	justify-content: space-between;
+-	height: 56px;
+-	padding: 0 16px;
+-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+-	position: sticky;
+-	top: 0;
+-	z-index: 50;
++select {
++	cursor: pointer;
+ }
+-
+-.topnav__left {
+-	display: flex;
+-	align-items: center;
+-	gap: 24px;
+-	min-width: 0;
++:focus-visible {
++	outline: 3px solid #6597ff;
++	outline-offset: 2px;
+ }
+-
+-.topnav__brand {
+-	display: flex;
+-	align-items: center;
+-	gap: 12px;
++label {
++	display: grid;
++	font-size: 13px;
++	font-weight: 600;
++	gap: 6px;
++}
++h1,
++h2,
++h3 {
++	line-height: 1.25;
++	letter-spacing: -0.035em;
++}
++p,
++small,
++.column__empty,
++.sidebar__project-type,
++.task-card__meta,
++.stat-card__label {
++	color: var(--muted);
++}
++small,
++.sidebar__section {
+ 	font-weight: 700;
+-	font-size: 16px;
+-	color: #fff;
+-	text-decoration: none;
++	font-size: 11px;
++	letter-spacing: 0.08em;
+ }
+-
+-.topnav__brand:hover {
+-	text-decoration: none;
++.spacer {
++	flex: 1;
+ }
+-
+-.topnav__brand svg {
+-	font-size: 24px;
++.stack,
++.create-form,
++.auth-card form,
++.field {
++	display: grid;
++	gap: 16px;
++	min-width: 0;
+ }
+-
+-.topnav__nav {
+-	display: flex;
+-	align-items: center;
+-	gap: 8px;
++.field {
++	gap: 6px;
+ }
+-
+-.topnav__link {
+-	color: rgba(255, 255, 255, 0.9);
+-	padding: 6px 12px;
+-	border-radius: var(--radius-sm);
++.topnav {
++	background: linear-gradient(105deg, var(--nav), #275aea);
++	height: 64px;
++	padding: 0 24px;
++	color: white;
++	position: sticky;
++	top: 0;
++	z-index: 10;
+ 	font-weight: 500;
+-	font-size: 14px;
+-	text-decoration: none;
+-	transition: background 0.15s ease, color 0.15s ease;
+ }
+-
+-.topnav__link:hover {
+-	background: rgba(255, 255, 255, 0.14);
+-	color: #fff;
++[data-theme='dark'] .topnav {
++	background: var(--nav);
+ }
+-
+-.topnav__link.active {
+-	background: rgba(255, 255, 255, 0.2);
+-	color: #fff;
++.topnav a {
++	color: white;
+ }
+-
+-.topnav__right {
+-	display: flex;
+-	align-items: center;
+-	gap: 12px;
++.brand {
++	font-size: 20px;
++	font-weight: 750;
++	letter-spacing: -0.8px;
++	margin-right: 20px;
+ }
+-
+-.topnav__search {
+-	display: flex;
+-	align-items: center;
+-	gap: 8px;
+-	background: rgba(255, 255, 255, 0.1);
+-	border-radius: var(--radius-sm);
+-	padding: 4px 12px;
+-}
+-
+-.search-icon {
+-	font-size: 16px;
+-	opacity: 0.8;
+-}
+-
+-.topnav__search input {
+-	background: transparent;
+-	border: none;
+-	color: #fff;
+-	font-size: 14px;
+-	outline: none;
+-	min-width: 160px;
++.brand img {
++	width: 34px;
++}
++.topnav nav a,
++.topnav > button {
++	padding: 8px;
++	border-radius: 8px;
+ }
+-
+-.topnav__search input::placeholder {
+-	color: rgba(255, 255, 255, 0.6);
++.topnav nav .active,
++.topnav > button:hover,
++.topnav .new {
++	background: #ffffff24;
+ }
+-
+-.avatar {
+-	width: 32px;
+-	height: 32px;
++.topnav .new:hover {
++	background: #ffffff38;
++}
++.avatar,
++.project-avatar {
++	display: inline-grid;
++	place-items: center;
++	background: #d5e4ff;
++	color: #1947ae;
++	width: 30px;
++	height: 30px;
+ 	border-radius: 50%;
+-	background: #fff;
+-	color: var(--nav-blue);
+ 	font-weight: 700;
+-	font-size: 13px;
+-	display: inline-flex;
+-	align-items: center;
+-	justify-content: center;
+-	text-transform: uppercase;
+-	flex: none;
+-}
+-
+-/* ============================================================
+-   App layout (sidebar + main)
+-   ============================================================ */
+-.sidebar {
+-	width: 240px;
++	font-size: 12px;
+ 	flex: none;
+-	background: var(--surface);
+-	border-right: 1px solid var(--border);
+-	padding: 16px 0;
+-	display: flex;
+-	flex-direction: column;
+-	gap: 6px;
+ }
+-
+-.sidebar__project {
+-	display: flex;
+-	align-items: center;
+-	gap: 10px;
+-	padding: 0 16px 16px;
+-	border-bottom: 1px solid var(--border);
+-	margin-bottom: 10px;
+-}
+-
+ .project-avatar {
++	background: linear-gradient(135deg, #927afc, #6245db);
++	color: white;
++	border-radius: 10px;
+ 	width: 36px;
+ 	height: 36px;
+-	border-radius: var(--radius-sm);
+-	background: linear-gradient(135deg, var(--nav-blue), #00b8d9);
+-	color: #fff;
+-	font-weight: 700;
+-	font-size: 14px;
++}
++.app__main {
+ 	display: flex;
+-	align-items: center;
+-	justify-content: center;
+-	flex: none;
++	min-height: calc(100dvh - 64px);
+ }
+-
+-.sidebar__project-name {
+-	font-weight: 600;
+-	font-size: 14px;
++.app__content {
++	flex: 1;
++	min-width: 0;
++	display: flex;
++	flex-direction: column;
++}
++.sidebar {
++	width: 216px;
++	padding: 26px 14px;
++	background: var(--panel);
++	border-right: 1px solid var(--line);
++}
++.sidebar__project {
++	padding: 0 8px 22px;
++	border-bottom: 1px solid var(--line);
++	font-weight: 650;
+ }
+-
+ .sidebar__project-type {
+ 	font-size: 12px;
+-	color: var(--text-subtle);
++	font-weight: 400;
+ }
+-
+ .sidebar__section {
+-	font-size: 11px;
+-	font-weight: 700;
+-	letter-spacing: 0.06em;
++	margin: 24px 10px 10px;
++	color: var(--muted);
+ 	text-transform: uppercase;
+-	color: var(--text-faint);
+-	padding: 8px 16px;
+ }
+-
+ .sidebar__item {
+-	display: flex;
+-	align-items: center;
+-	gap: 10px;
+-	padding: 9px 16px;
+-	color: var(--text);
+-	font-weight: 500;
+-	border-radius: 0 4px 4px 0;
+-	margin: 1px 0;
+-	transition: background 0.12s ease, color 0.12s ease;
+-}
+-.sidebar__item:hover {
+-	background: var(--surface-hover);
++	padding: 11px;
++	color: var(--muted);
++	border-radius: 9px;
++	font-weight: 550;
++	margin-bottom: 4px;
+ }
+ .sidebar__item.active {
+-	background: #e9f2ff;
+-	color: var(--link-blue);
+-	font-weight: 600;
++	background: var(--tint);
++	color: var(--accent);
+ }
+-.sidebar__item svg {
+-	font-size: 16px;
++.collapsed .sidebar {
++	display: none;
+ }
+-
+-/* ============================================================
+-   Board (Kanban)
+-   ============================================================ */
+-.board {
+-	flex: 1;
+-	padding: 24px;
++.board,
++.dashboard {
++	padding: clamp(16px, 2.3vw, 40px);
+ 	min-width: 0;
+-	overflow: hidden;
+-	display: flex;
+-	flex-direction: column;
+ }
+-
+-.board__header {
+-	display: flex;
+-	align-items: flex-start;
++.board__header,
++.progress-panel__head,
++.task-card__meta {
+ 	justify-content: space-between;
+-	gap: 16px;
+-	margin-bottom: 20px;
+ }
+-
+-.board__title {
+-	font-size: 22px;
+-	font-weight: 600;
++.board__header {
++	margin: 10px 0 22px;
++	flex-wrap: wrap;
+ }
+-
+ .board__subtitle {
+-	color: var(--text-subtle);
+-	margin-top: 2px;
+ 	font-size: 13px;
+ }
+-
+-.board__actions {
+-	display: flex;
+-	align-items: center;
+-	gap: 8px;
+-}
+-
+-.create-form {
+-	display: flex;
+-	align-items: center;
+-	gap: 8px;
+-}
+-
+-.create-form input {
+-	width: 320px;
+-	padding: 9px 12px;
+-	border: 1px solid var(--border-strong);
+-	border-radius: var(--radius-sm);
+-	outline: none;
+-	box-shadow: var(--shadow-sm);
+-}
+-.create-form input:focus {
+-	border-color: var(--link-blue);
+-	box-shadow: 0 0 0 2px rgba(0, 82, 204, 0.2);
++.board-search {
++	max-width: 260px;
+ }
+-
+-.board__columns {
++.board__columns,
++.stats-grid {
+ 	display: grid;
+-	grid-template-columns: repeat(4, minmax(240px, 1fr));
+-	gap: 16px;
+-	align-items: start;
+-	flex: 1;
+-	overflow-x: auto;
+-	padding-bottom: 8px;
++	grid-template-columns: repeat(4, minmax(210px, 1fr));
++	gap: 14px;
++	overflow: auto;
++	padding: 4px 2px 16px;
++	margin-top: 18px;
+ }
+-
+-/* ---------- Column ---------- */
+ .column {
+-	background: var(--surface-sunken);
+-	border-radius: var(--radius);
+-	display: flex;
+-	flex-direction: column;
+-	max-height: calc(100vh - 220px);
+-	min-height: 260px;
++	background: var(--well);
++	border-radius: 14px;
++	min-height: 54vh;
++	padding: 10px;
++	outline-offset: -2px;
+ }
+-
+ .column__header {
+-	display: flex;
+-	align-items: center;
+-	gap: 8px;
+-	padding: 12px 14px;
++	padding: 6px 4px 16px;
++	font-weight: 650;
+ }
+-
+ .column__dot {
+-	width: 10px;
+-	height: 10px;
++	width: 9px;
++	height: 9px;
+ 	border-radius: 50%;
+-	flex: none;
+-}
+-
+-.column__title {
+-	font-weight: 600;
+-	font-size: 13px;
+-	text-transform: uppercase;
+-	letter-spacing: 0.02em;
+ }
+-
+ .column__count {
+-	margin-left: auto;
+-	background: rgba(9, 30, 66, 0.08);
+-	color: var(--text-subtle);
++	background: var(--panel);
++	border-radius: 7px;
++	padding: 1px 7px;
+ 	font-size: 12px;
+-	font-weight: 600;
+-	padding: 2px 8px;
+-	border-radius: 10px;
++	color: var(--muted);
+ }
+-
+ .column__body {
+-	padding: 4px 8px 10px;
+-	overflow-y: auto;
+-	display: flex;
+-	flex-direction: column;
+-	gap: 8px;
+-	min-height: 60px;
++	display: grid;
++	gap: 10px;
+ }
+-
+ .column__empty {
++	border: 1px dashed var(--line);
++	padding: 26px 4px;
+ 	text-align: center;
+-	color: var(--text-faint);
+-	font-size: 12px;
+-	padding: 18px 10px;
+-	border: 1px dashed var(--border-strong);
+-	border-radius: var(--radius-sm);
++	border-radius: 10px;
++	font-size: 13px;
+ }
+-
+ .column--over {
+-	outline: 2px dashed var(--link-blue);
+-	outline-offset: -2px;
+-	background: #e9f2ff;
+-}
+-
+-/* Column accent colors */
+-.column--backlog .column__dot { background: var(--status-backlog); }
+-.column--todo .column__dot { background: var(--status-todo); }
+-.column--doing .column__dot { background: var(--status-doing); }
+-.column--done .column__dot { background: var(--status-done); }
+-
+-/* ---------- Task card ---------- */
++	outline: 2px solid var(--accent);
++	background: var(--tint);
++}
++.task-card,
++.stat-card,
++.progress-panel,
++.sample,
++.auth-card,
++dialog {
++	background: var(--panel);
++	border: 1px solid var(--line);
++	border-radius: 13px;
++	box-shadow: var(--shadow);
++	padding: 16px;
++	color: var(--ink);
++	min-width: 0;
++}
+ .task-card {
+-	background: var(--surface);
+-	border-radius: var(--radius-sm);
+-	box-shadow: var(--shadow-sm);
+-	padding: 12px;
++	user-select: none;
+ 	cursor: grab;
+-	transition: box-shadow 0.12s ease, transform 0.12s ease;
+-	border: 1px solid transparent;
++	overflow-wrap: anywhere;
++	transition:
++		box-shadow 0.15s,
++		border-color 0.15s;
+ }
+ .task-card:hover {
+-	box-shadow: var(--shadow-md);
+-	border-color: var(--border);
+-}
+-.task-card:active {
+-	cursor: grabbing;
+-}
+-.task-card.dragging {
+-	opacity: 0.45;
++	border-color: var(--accent);
++	box-shadow: 0 6px 16px #10245612;
+ }
+-
+ .task-card__title {
+-	font-size: 14px;
+-	font-weight: 500;
+-	line-height: 1.4;
+-	word-break: break-word;
+-	margin: 6px 0 10px;
+-}
+-
+-.task-card__input {
+-	width: 100%;
+-	padding: 8px;
+-	border: 1px solid var(--link-blue);
+-	border-radius: var(--radius-sm);
+-	outline: none;
+-	margin: 6px 0 10px;
++	font-size: 15px;
++	font-weight: 600;
++	line-height: 1.5;
++	letter-spacing: -0.015em;
++	margin-bottom: 12px;
+ }
+-
+ .task-card__meta {
+-	display: flex;
+-	align-items: center;
+-	justify-content: space-between;
+-}
+-
+-.task-card__key {
+ 	font-size: 11px;
+-	color: var(--text-faint);
+-	font-weight: 600;
+-	letter-spacing: 0.02em;
++	margin-top: 12px;
+ }
+-
+ .task-card__actions {
+-	display: flex;
+-	gap: 2px;
++	gap: 1px;
+ }
+-
+ .task-card__actions button {
+-	background: transparent;
++	padding: 5px;
++}
++.status-badge {
++	width: auto;
++	font-size: 12px;
+ 	border: none;
+-	color: var(--text-faint);
+-	width: 26px;
+-	height: 26px;
+-	border-radius: var(--radius-sm);
+-	display: inline-flex;
+-	align-items: center;
+-	justify-content: center;
+-	font-size: 16px;
+-	transition: background 0.12s ease, color 0.12s ease;
++	background: var(--tint);
++	color: var(--accent);
++	padding: 4px;
++}
++.status-badge--done {
++	color: var(--green);
++	background: color-mix(in srgb, var(--green) 12%, transparent);
++}
++.drag-grip {
++	float: right;
++	touch-action: none;
++	color: var(--muted);
++	padding: 6px 9px;
++	margin: -7px -9px 0 4px;
++	font-size: 19px;
++}
++.drag-preview {
++	position: fixed;
++	inset: 0 auto auto 0;
++	z-index: 100;
++	pointer-events: none;
++	box-shadow: 0 12px 28px #091e4240;
++}
++.dragging {
++	opacity: 0.35;
++}
++dialog {
++	margin: auto;
++	width: min(94vw, 460px);
++	padding: 24px;
++	text-align: left;
++	box-shadow: 0 22px 90px #08153838;
+ }
+-.task-card__actions button:hover {
+-	background: rgba(9, 30, 66, 0.08);
+-	color: var(--text);
++dialog::backdrop {
++	background: #07133480;
++	backdrop-filter: blur(4px);
+ }
+-
+-/* ---------- Status badge ---------- */
+-.status-badge {
+-	display: inline-flex;
++.auth,
++.home {
++	flex: 1;
++	display: flex;
++	justify-content: center;
+ 	align-items: center;
+-	gap: 6px;
+-	font-size: 11px;
+-	font-weight: 600;
+-	padding: 2px 8px;
+-	border-radius: 10px;
+-	text-transform: capitalize;
++	padding: 36px 20px;
++	background:
++		radial-gradient(ellipse at 85% 10%, #728bff35, transparent 55%),
++		radial-gradient(ellipse at 10% 90%, #46c9f321, transparent 48%);
+ }
+-.status-badge::before {
+-	content: '';
+-	width: 6px;
+-	height: 6px;
+-	border-radius: 50%;
+-	background: currentColor;
+-}
+-.status-badge--backlog { background: var(--status-backlog-bg); color: var(--status-backlog); }
+-.status-badge--todo { background: var(--status-todo-bg); color: var(--status-todo); }
+-.status-badge--doing { background: var(--status-doing-bg); color: #b36b00; }
+-.status-badge--done { background: var(--status-done-bg); color: var(--status-done); }
+-
+-/* ============================================================
+-   Dashboard
+-   ============================================================ */
+-.dashboard {
+-	flex: 1;
+-	padding: 32px;
+-	overflow-y: auto;
++.auth-card {
++	width: min(100%, 420px);
++	padding: 34px;
++	box-shadow: 0 24px 90px #12316612;
++	border-radius: 22px;
+ }
+-
+-.dashboard__title {
+-	font-size: 24px;
+-	font-weight: 600;
+-	margin-bottom: 4px;
++.auth-card__logo,
++.auth-card__footer {
++	text-align: center;
+ }
+-
+-.dashboard__subtitle {
+-	color: var(--text-subtle);
+-	margin-bottom: 24px;
++.auth-card__logo {
++	margin-bottom: 26px;
+ }
+-
+-.stats-grid {
+-	display: grid;
+-	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+-	gap: 16px;
+-	margin-bottom: 24px;
++.auth-card__logo h1 {
++	margin: 12px 0 6px;
++}
++.auth-card__footer {
++	margin-top: 20px;
++}
++.home {
++	gap: 8vw;
++	flex-wrap: wrap;
++}
++.home h1 {
++	font-size: clamp(42px, 6vw, 84px);
++	line-height: 1.05;
++	letter-spacing: -0.07em;
++	margin: 22px 0;
++}
++.home em,
++.home small {
++	color: var(--accent);
++	font-style: normal;
++}
++.home p {
++	font-size: 18px;
++	max-width: 440px;
++	margin-bottom: 32px;
++}
++.sample {
++	width: min(100%, 400px);
++	padding: 24px;
++	box-shadow: 0 28px 90px #11398420;
++	background: var(--well);
++	transform: rotate(2deg);
++}
++.sample .task-card {
++	cursor: default;
++}
++.sample small {
++	margin-bottom: 8px;
+ }
+-
+ .stat-card {
+-	background: var(--surface);
+-	border-radius: var(--radius-lg);
+-	box-shadow: var(--shadow-sm);
+-	padding: 18px 20px;
+-	display: flex;
+-	flex-direction: column;
+-	gap: 6px;
+-	border-top: 3px solid var(--border);
++	display: grid;
++	gap: 4px;
+ }
+-.stat-card--todo { border-top-color: var(--status-todo); }
+-.stat-card--doing { border-top-color: var(--status-doing); }
+-.stat-card--done { border-top-color: var(--status-done); }
+-.stat-card--total { border-top-color: var(--nav-blue); }
+-
+ .stat-card__value {
+ 	font-size: 30px;
+ 	font-weight: 700;
+-	line-height: 1;
+ }
+-
+-.stat-card__label {
+-	color: var(--text-subtle);
+-	font-size: 13px;
+-	font-weight: 500;
+-}
+-
+ .progress-panel {
+-	background: var(--surface);
+-	border-radius: var(--radius-lg);
+-	box-shadow: var(--shadow-sm);
+-	padding: 20px 24px;
+-	margin-bottom: 24px;
+-}
+-
+-.progress-panel__head {
+-	display: flex;
+-	justify-content: space-between;
+-	margin-bottom: 10px;
+-	font-weight: 600;
++	margin: 14px 0;
+ }
+-
+-.progress-panel__pct {
+-	color: var(--text-subtle);
+-	font-weight: 500;
+-}
+-
+ .progress-track {
+-	height: 10px;
+-	background: var(--surface-sunken);
+-	border-radius: 6px;
++	margin-top: 12px;
++	height: 9px;
++	border-radius: 9px;
++	background: var(--well);
+ 	overflow: hidden;
+ }
+-
+ .progress-fill {
+ 	height: 100%;
+-	background: linear-gradient(90deg, #0052cc, #00b8d9);
+-	border-radius: 6px;
+-	transition: width 0.4s ease;
++	background: #28bc94;
+ }
+-
+-/* ============================================================
+-   Auth pages
+-   ============================================================ */
+-.auth {
+-	flex: 1;
+-	display: flex;
+-	align-items: center;
+-	justify-content: center;
+-	padding: 40px 16px;
+-	background: var(--bg);
++@media (max-width: 1000px) {
++	.sidebar {
++		display: none;
++	}
++	.collapsed .sidebar {
++		display: block;
++		position: fixed;
++		inset: 64px auto 0 0;
++		z-index: 9;
++		box-shadow: 10px 0 35px #09184425;
++		overflow: auto;
++	}
++	.topnav nav,
++	kbd {
++		display: none;
++	}
++	.stats-grid {
++		grid-template-columns: repeat(2, 1fr);
++	}
+ }
+-
+-.auth-card {
++@media (max-width: 720px) {
++	.board__columns {
++		grid-template-columns: minmax(0, 1fr);
++	}
++	.column {
++		min-height: 150px;
++	}
++	.topnav {
++		padding: 0 10px;
++		gap: 6px;
++		font-size: 13px;
++	}
++	.topnav .avatar,
++	.topnav .new svg {
++		display: none;
++	}
++	.topnav > button,
++	.new {
++		padding: 6px;
++	}
++	.brand {
++		font-size: 16px;
++		gap: 5px;
++		margin: 0;
++	}
++	.brand img {
++		width: 26px;
++	}
++	h1 {
++		font-size: 23px;
++	}
++	.sample {
++		transform: none;
++	}
++}
++@media (prefers-reduced-motion: reduce) {
++	* {
++		transition: none !important;
++		animation: none !important;
++	}
++}
++.sidebar button {
+ 	width: 100%;
+-	max-width: 400px;
+-	background: var(--surface);
+-	border-radius: var(--radius-lg);
+-	box-shadow: var(--shadow-lg);
+-	padding: 40px 36px;
++	justify-content: flex-start;
++	text-align: left;
++	font-weight: 500;
+ }
+-
+-.auth-card__logo {
++.sidebar,
++.board__header,
++.drawer,
++.chips {
++	overflow-wrap: anywhere;
++}
++.dot {
++	height: 10px;
++	width: 10px;
++	border-radius: 4px;
++	background: #9262ee;
++	margin: 4px;
++	flex: none;
++}
++.drawer {
++	margin: 0 0 0 auto;
++	border-radius: 18px 0 0 18px;
++	max-height: 100dvh;
++	height: 100dvh;
++	max-width: 100%;
++	width: min(500px, 100%);
++	animation: enter 0.2s ease-out;
++}
++@keyframes enter {
++	from {
++		transform: translateX(28px);
++		opacity: 0.4;
++	}
++}
++.drawer .stack {
++	margin: 20px 0;
++}
++.pair {
++	display: grid;
++	grid-template-columns: repeat(2, minmax(0, 1fr));
++	gap: 14px;
++}
++input[type='checkbox'] {
++	width: 18px;
++	height: 18px;
++	accent-color: var(--accent);
++}
++.filters,
++.chips {
++	flex-wrap: wrap;
++}
++.filters select {
++	width: auto;
++}
++.filters button[aria-pressed='true'],
++.tag {
++	background: var(--tint);
++	color: var(--accent);
++}
++.chips,
++.chips span {
+ 	display: flex;
+-	flex-direction: column;
+ 	align-items: center;
+ 	gap: 8px;
+-	margin-bottom: 26px;
++	color: var(--muted);
++	font-size: 12px;
++	margin-bottom: 6px;
+ }
+-
+-.auth-card__logo svg {
+-	font-size: 40px;
+-	color: var(--nav-blue);
++.chips svg {
++	font-size: 14px;
+ }
+-
+-.auth-card__logo h1 {
+-	font-size: 20px;
+-	font-weight: 700;
++.chips span {
++	gap: 4px;
+ }
+-
+-.auth-card__logo p {
+-	color: var(--text-subtle);
+-	font-size: 14px;
++.chips .priority,
++.tag {
++	font-size: 11px;
++	font-weight: 650;
++	padding: 3px 8px;
++	border-radius: 6px;
++	background: var(--well);
+ }
+-
+-.field {
+-	margin-bottom: 16px;
++.chips .High {
++	color: #a54c00;
++	background: #ffe6c4;
+ }
+-
+-.field label {
+-	display: block;
+-	font-size: 13px;
+-	font-weight: 600;
+-	color: var(--text-subtle);
+-	margin-bottom: 6px;
++.chips .Urgent {
++	color: #ae2843;
++	background: #ffdeea;
+ }
+-
+-.field input {
+-	width: 100%;
+-	padding: 10px 12px;
+-	border: 1px solid var(--border);
+-	border-radius: var(--radius-sm);
+-	outline: none;
+-	transition: border-color 0.15s ease, box-shadow 0.15s ease;
++.chips .Low {
++	color: #07634e;
++	background: #c8f8e9;
+ }
+-.field input:focus {
+-	border-color: var(--link-blue);
+-	box-shadow: 0 0 0 2px rgba(0, 82, 204, 0.2);
++.chips .tag {
++	background: var(--tint);
++	color: var(--accent);
+ }
+-
+-.auth-card__footer {
+-	margin-top: 20px;
+-	text-align: center;
+-	color: var(--text-subtle);
+-	font-size: 14px;
++.late,
++.chips .late {
++	color: var(--red);
+ }
+-.auth-card__footer a {
+-	color: var(--link-blue);
+-	font-weight: 500;
++.task-card__title a {
++	color: inherit;
++	cursor: grab;
+ }
+-.auth-card__footer a:hover {
+-	text-decoration: underline;
++.task-card__title a:hover {
++	color: var(--accent);
+ }
+-
+-/* ============================================================
+-   Home / landing
+-   ============================================================ */
+-.home {
+-	flex: 1;
+-	display: flex;
+-	align-items: center;
+-	justify-content: center;
+-	background: radial-gradient(circle at 20% 20%, #0747a6 0%, #06347c 45%, #041f4d 100%);
+-	color: #fff;
+-	padding: 40px 20px;
+-	min-height: 100vh;
+-}
+-
+-.home__inner {
+-	max-width: 720px;
+-	text-align: center;
++.task-card__meta button {
++	padding: 4px 6px;
++	font-size: 12px;
++}
++.task-card .avatar {
++	width: 25px;
++	height: 25px;
++	font-size: 10px;
+ }
+-
+-.home__badge {
+-	display: inline-block;
+-	background: rgba(255, 255, 255, 0.14);
+-	color: #deebff;
+-	padding: 6px 14px;
+-	border-radius: 20px;
++.skeleton {
++	padding: 32px;
++	color: var(--muted);
++	height: 48vh;
++	background: linear-gradient(110deg, var(--well), var(--panel), var(--well));
++	margin: 24px;
++	border-radius: 18px;
++}
++.bar {
++	display: grid;
++	grid-template-columns: 90px 1fr 24px;
++	width: 100%;
+ 	font-size: 13px;
+-	font-weight: 600;
+-	margin-bottom: 22px;
++	text-align: left;
+ }
+-
+-.home h1 {
+-	font-size: 52px;
+-	font-weight: 800;
+-	line-height: 1.1;
+-	margin-bottom: 16px;
+-	letter-spacing: -0.01em;
++.bar .progress-track {
++	margin: 0;
+ }
+-
+-.home p {
+-	font-size: 18px;
+-	color: rgba(255, 255, 255, 0.85);
+-	margin-bottom: 32px;
++.bar[aria-pressed='true'] {
++	background: var(--tint);
+ }
+-
+-.home__cta {
+-	display: flex;
+-	gap: 12px;
+-	justify-content: center;
++.timeline {
++	display: grid;
++	grid-template-columns: 70px 1fr 90px;
++	align-items: center;
++	gap: 14px;
++	padding: 14px 0;
++	border-bottom: 1px solid var(--line);
+ }
+-
+-.btn--light {
+-	background: #fff;
+-	color: var(--nav-blue);
+-	font-weight: 600;
+-	padding: 12px 22px;
+-	font-size: 15px;
++.event {
++	display: block;
++	overflow-wrap: anywhere;
+ }
+-.btn--light:hover {
+-	background: #deebff;
++.calendar {
++	display: grid;
++	grid-template-columns: repeat(7, minmax(0, 1fr));
++	gap: 2px;
++	margin: 16px 0;
++}
++.calendar > div {
++	background: var(--panel);
++	border: 1px solid var(--line);
++	min-height: 92px;
++	padding: 6px;
++	border-radius: 7px;
++	font-size: 12px;
+ }
+-
+-.btn--outline-light {
+-	background: transparent;
+-	color: #fff;
+-	border-color: rgba(255, 255, 255, 0.4);
+-	font-weight: 600;
+-	padding: 12px 22px;
+-	font-size: 15px;
++.calendar .today {
++	outline: 2px solid var(--accent);
+ }
+-.btn--outline-light:hover {
+-	background: rgba(255, 255, 255, 0.14);
+-}
+-
+-/* ============================================================
+-   Toast overrides
+-   ============================================================ */
+-.Toastify__toast {
+-	font-family: var(--font);
+-	border-radius: var(--radius-sm);
+-}
+-
+-/* ============================================================
+-   Responsive
+-   ============================================================ */
+-@media (max-width: 900px) {
+-	.board__columns {
+-		grid-template-columns: repeat(4, minmax(220px, 1fr));
++.calendar .event {
++	background: var(--tint);
++	padding: 3px;
++	border-radius: 4px;
++	margin: 3px 0;
++}
++@media (max-width: 760px) {
++	.charts {
++		grid-template-columns: 1fr;
+ 	}
+-	.sidebar {
+-		width: 200px;
++	.calendar > div {
++		padding: 2px;
++	}
++	.calendar .event {
++		font-size: 10px;
++	}
++	.board-search {
++		max-width: 100%;
+ 	}
+ }
+-
+-@media (max-width: 720px) {
+-	.topnav__nav {
+-		display: none;
++.home .demo-note {
++	font-size: 12px;
++	margin-top: 14px;
++}
++.sidebar__project > div {
++	min-width: 0;
++}
++@media (min-width: 721px) and (max-width: 1000px) {
++	.board__columns {
++		grid-template-columns: repeat(2, minmax(0, 1fr));
+ 	}
+-	.sidebar {
++}
++@media (max-width: 500px) {
++	.board__title {
++		flex-basis: 100%;
++	}
++	.board__header .spacer {
+ 		display: none;
+ 	}
+-	.board {
++	.drawer {
+ 		padding: 16px;
+ 	}
+-	.board__columns {
+-		grid-template-columns: 1fr;
++	.drawer .pair {
++		gap: 8px;
++	}
++	.drawer input,
++	.drawer select {
++		padding: 9px 6px;
++	}
++	.drawer .row {
++		overflow-wrap: anywhere;
+ 	}
+-	.home h1 {
+-		font-size: 36px;
++}
++@media (max-width: 360px) {
++	.topnav .brand {
++		font-size: 0;
++		gap: 0;
+ 	}
+-}
+\ No newline at end of file
++}
++input::placeholder,
++textarea::placeholder {
++	color: var(--muted);
++	opacity: 1;
++}
+diff --git a/client/src/pages/dashboard/Dashboard.jsx b/client/src/pages/dashboard/Dashboard.jsx
+index b06eee3..dd0dfd6 100644
+--- a/client/src/pages/dashboard/Dashboard.jsx
++++ b/client/src/pages/dashboard/Dashboard.jsx
+@@ -1,68 +1,145 @@
+-import { useEffect } from 'react';
+-import { Link } from 'react-router-dom';
+-import { useDispatch, useSelector } from 'react-redux';
+-import { FiPlus } from 'react-icons/fi';
+-import { getAllTasks } from '../../redux/taskSlice';
+-
+-const Dashboard = () => {
+-	const dispatch = useDispatch();
+-	const { AllTasks } = useSelector((state) => state.task);
+-
+-	useEffect(() => {
+-		dispatch(getAllTasks());
+-	}, [dispatch]);
+-
+-	const counts = {
+-		backlog: AllTasks.filter((t) => t.status === 'backlog').length,
+-		todo: AllTasks.filter((t) => t.status === 'todo').length,
+-		doing: AllTasks.filter((t) => t.status === 'doing').length,
+-		done: AllTasks.filter((t) => t.status === 'done').length,
+-	};
+-	const total = AllTasks.length;
+-	const pct = total ? Math.round((counts.done / total) * 100) : 0;
+-
++import { useState } from 'react';
++import { useSelector } from 'react-redux';
++import { Link, useLocation } from 'react-router-dom';
++import { currentProject } from '../../redux/taskSlice';
++import { statuses, priorities, dateKey, overdue, fmt } from '../../board';
++export default function Dashboard() {
++	const tasks = useSelector((s) => s.task.AllTasks),
++		project = useSelector(currentProject);
++	const [filter, set] = useState(''),
++		[offset, shift] = useState(0);
++	const { pathname } = useLocation();
++	const calendar = pathname === '/calendar',
++		analytics = pathname === '/dashboard';
++	const now = new Date(),
++		month = new Date(now.getFullYear(), now.getMonth() + offset, 1);
++	const total = tasks.length,
++		done = tasks.filter((t) => t.status === 'done').length;
++	const pct = total ? Math.round((done / total) * 100) : 0;
++	const match = (t, key) =>
++		!key || key === t.priority || key === t.status || (key === 'late' && overdue(t));
++	const list = tasks
++		.filter((t) => match(t, filter))
++		.sort((a, b) => (a.due || 'z').localeCompare(b.due || 'z'));
++	const link = (t) => (
++		<Link className="event" key={t._id} to={'/taskmanager?edit=' + t._id}>
++			{t.task}
++		</Link>
++	);
+ 	return (
+-		<main className='dashboard'>
+-			<h1 className='dashboard__title'>Dashboard</h1>
+-			<p className='dashboard__subtitle'>
+-				A high-level view of your project progress
+-			</p>
+-
+-			<div className='stats-grid'>
+-				<div className='stat-card stat-card--todo'>
+-					<span className='stat-card__value'>{counts.todo}</span>
+-					<span className='stat-card__label'>To Do</span>
+-				</div>
+-				<div className='stat-card stat-card--doing'>
+-					<span className='stat-card__value'>{counts.doing}</span>
+-					<span className='stat-card__label'>In Progress</span>
+-				</div>
+-				<div className='stat-card stat-card--done'>
+-					<span className='stat-card__value'>{counts.done}</span>
+-					<span className='stat-card__label'>Done</span>
+-				</div>
+-				<div className='stat-card stat-card--total'>
+-					<span className='stat-card__value'>{total}</span>
+-					<span className='stat-card__label'>Total Tasks</span>
+-				</div>
+-			</div>
+-
+-			<div className='progress-panel'>
+-				<div className='progress-panel__head'>
+-					<span>Completion</span>
+-					<span className='progress-panel__pct'>{pct}% done</span>
+-				</div>
+-				<div className='progress-track'>
+-					<div className='progress-fill' style={{ width: `${pct}%` }} />
+-				</div>
++		<div className="dashboard">
++			<p>{project?.name || 'Personal'} / Planning</p>
++			<div className="board__header">
++				<h1>{analytics ? 'Analytics' : calendar ? 'Calendar' : 'Timeline'}</h1>
++				<Link className="btn btn--primary" to="/taskmanager?create=backlog">
++					+ Create task
++				</Link>
+ 			</div>
+-
+-			<Link to='/taskmanager' className='btn btn--primary'>
+-				<FiPlus />
+-				Create a task
+-			</Link>
+-		</main>
++			{analytics && (
++				<>
++					<div className="stats-grid">
++						{[
++							['Total tasks', total, ''],
++							['In progress', tasks.filter((t) => t.status === 'doing').length, 'doing'],
++							['Overdue', tasks.filter(overdue).length, 'late'],
++							['Completed', done, 'done'],
++						].map(([name, count, key]) => (
++							<button key={name} className="stat-card" onClick={() => set(key)}>
++								<span className="stat-card__label">{name}</span>
++								<span className="stat-card__value">{count}</span>
++							</button>
++						))}
++					</div>
++					<div className="progress-panel">
++						<div className="progress-panel__head">
++							<strong>Project completion</strong>
++							<strong>{pct}%</strong>
++						</div>
++						<div className="progress-track">
++							<div className="progress-fill" style={{ width: pct + '%' }} />
++						</div>
++					</div>
++					<div className="pair charts">
++						{[statuses, priorities.map((key) => ({ key, label: key }))].map((group, i) => (
++							<div className="progress-panel" key={i}>
++								<h3>{i ? 'Priority' : 'Status'}</h3>
++								{group.map(({ key, label, color }) => {
++									const count = tasks.filter((t) => match(t, key)).length;
++									return (
++										<button
++											className="bar"
++											key={key}
++											aria-pressed={key === filter}
++											onClick={() => set(key === filter ? '' : key)}
++										>
++											{label}
++											<span className="progress-track">
++												<span
++													className="progress-fill"
++													style={{
++														display: 'block',
++														background: color || 'var(--accent)',
++														width: (100 * count) / (total || 1) + '%',
++													}}
++												/>
++											</span>
++											{count}
++										</button>
++									);
++								})}
++							</div>
++						))}
++					</div>
++				</>
++			)}
++			{calendar ? (
++				<>
++					<div className="row">
++						<button onClick={() => shift(offset - 1)}>Previous</button>
++						<strong>
++							{month.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })}
++						</strong>
++						<button onClick={() => shift(offset + 1)}>Next</button>
++					</div>
++					<div className="calendar">
++						{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
++							<strong key={d}>{d}</strong>
++						))}
++						{Array.from(
++							{ length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() },
++							(_, i) => {
++								const key = dateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
++								return (
++									<div
++										style={{ gridColumnStart: i ? undefined : month.getDay() + 1 }}
++										className={dateKey(now) === key ? 'today' : ''}
++										key={key}
++									>
++										{i + 1}
++										{tasks.filter((t) => t.due === key).map(link)}
++									</div>
++								);
++							},
++						)}
++					</div>
++					<p>{tasks.filter((t) => !t.due).length} without a due date</p>
++				</>
++			) : (
++				<>
++					<div className="row">
++						<h2>{filter ? 'Filtered tasks' : analytics ? 'All tasks' : 'By deadline'}</h2>
++						{filter && <button onClick={() => set('')}>Clear filter</button>}
++					</div>
++					{!list.length && <p>No tasks to show.</p>}
++					{list.map((t) => (
++						<div className="timeline" key={t._id}>
++							<span className={overdue(t) ? 'late' : ''}>{t.due ? fmt(t.due) : 'No date'}</span>
++							{link(t)}
++							<small>{statuses.find((s) => s.key === t.status)?.label}</small>
++						</div>
++					))}
++				</>
++			)}
++		</div>
+ 	);
+-};
+-
+-export default Dashboard;
++}
+diff --git a/client/src/pages/home/Home.jsx b/client/src/pages/home/Home.jsx
+index e29d147..0e11dad 100644
+--- a/client/src/pages/home/Home.jsx
++++ b/client/src/pages/home/Home.jsx
+@@ -1,42 +1,73 @@
+-import { useEffect } from 'react';
+-import { useNavigate } from 'react-router-dom';
+-import { useSelector } from 'react-redux';
+-import { Link } from 'react-router-dom';
+-
+-const Home = () => {
+-	const { currentUser } = useSelector((state) => state.auth);
+-	const navigate = useNavigate();
+-
+-	useEffect(() => {
+-		if (currentUser?.token) {
+-			navigate('/taskmanager', { replace: true });
++import { Link, Navigate } from 'react-router-dom';
++import api from '../../api';
++import { useState } from 'react';
++import { toast } from 'react-toastify';
++import { loginSuccess } from '../../redux/authSlice';
++import { useSelector, useDispatch } from 'react-redux';
++import { FiArrowRight, FiCheckCircle, FiCircle, FiClock } from 'react-icons/fi';
++export default function Home() {
++	const user = useSelector((s) => s.auth.currentUser);
++	const dispatch = useDispatch();
++	const [busy, setBusy] = useState(false);
++	async function demo() {
++		setBusy(true);
++		try {
++			const { data } = await api.post('/auth/demo');
++			localStorage.setItem('auth', JSON.stringify(data));
++			localStorage.setItem('project:' + data.id, data.project);
++			dispatch(loginSuccess(data));
++		} catch {
++			setBusy(false);
++			toast.error('Could not start demo');
+ 		}
+-	}, [currentUser, navigate]);
+-
+-	if (currentUser?.token) {
+-		return null;
+ 	}
+-
++	if (user) return <Navigate to="/taskmanager" replace />;
+ 	return (
+-		<div className='home'>
+-			<div className='home__inner'>
+-				<span className='home__badge'>Simple, fast task tracking</span>
+-				<h1>Organize it all with Task Manager</h1>
++		<div className="home">
++			<div>
++				<small>FLOWPILOT &nbsp; / &nbsp; PROJECT MANAGEMENT</small>
++				<h1>
++					From first idea
++					<br />
++					to <em>launch day.</em>
++				</h1>
+ 				<p>
+-					Plan, track, and ship work on a Kanban board — built for teams that
+-					want to move fast.
++					Give every task an owner, a deadline and a clear next step. Plan your team’s work on one
++					live board.
+ 				</p>
+-				<div className='home__cta'>
+-					<Link to='/signin' className='btn btn--light'>
+-						Get started
+-					</Link>
+-					<Link to='/signup' className='btn btn--outline-light'>
+-						Create an account
++				<div className="row">
++					<Link className="btn btn--primary" to="/signup">
++						Get started <FiArrowRight />
+ 					</Link>
++					<button disabled={busy} onClick={demo}>
++						{busy ? 'Starting…' : 'Try live demo'}
++					</button>
++				</div>
++				<p className="demo-note">Private demo boards expire after 24 hours.</p>
++			</div>
++			<div className="sample stack" aria-label="Example board">
++				<div className="row">
++					<img src="/pilot.svg" width="34" alt="" />
++					<h2>Website launch</h2>
+ 				</div>
++				{[
++					[FiCircle, 'To do', 'Review landing page copy', 'AM'],
++					[FiClock, 'In progress', 'Build responsive navigation', 'JS'],
++					[FiCheckCircle, 'Done', 'Approve the color palette', 'AK'],
++				].map(([Icon, state, title, name]) => (
++					<div className="task-card" key={state}>
++						<small className="row">
++							<Icon />
++							{state}
++						</small>
++						<div className="row">
++							<strong>{title}</strong>
++							<span className="spacer" />
++							<span className="avatar">{name}</span>
++						</div>
++					</div>
++				))}
+ 			</div>
+ 		</div>
+ 	);
+-};
+-
+-export default Home;
+\ No newline at end of file
++}
+diff --git a/client/src/pages/taskmanagement/TaskManager.jsx b/client/src/pages/taskmanagement/TaskManager.jsx
+index dbcecd1..1f2baba 100644
+--- a/client/src/pages/taskmanagement/TaskManager.jsx
++++ b/client/src/pages/taskmanagement/TaskManager.jsx
+@@ -1,135 +1,203 @@
+-import { useEffect, useState, useMemo } from 'react';
++import { useRef, useEffect, useState } from 'react';
+ import { useDispatch, useSelector } from 'react-redux';
+-import { FiPlus, FiX } from 'react-icons/fi';
+-import { getAllTasks, addTask, moveTask } from '../../redux/taskSlice';
++import { useSearchParams } from 'react-router-dom';
++import { FiPlus } from 'react-icons/fi';
++import { moveTask, currentProject } from '../../redux/taskSlice';
+ import TaskCard from '../../components/taskmanager/TaskCard';
+-
+-const STATUSES = [
+-	{ key: 'backlog', label: 'Backlog', color: '#6b778c' },
+-	{ key: 'todo', label: 'To Do', color: '#0052cc' },
+-	{ key: 'doing', label: 'In Progress', color: '#ff991f' },
+-	{ key: 'done', label: 'Done', color: '#00875a' },
+-];
+-
++import Team from '../../components/Team';
++import Details from '../../components/taskmanager/Details';
++import { statuses as STATUSES, issueKey, priorities, overdue } from '../../board';
+ const TaskManager = () => {
+ 	const dispatch = useDispatch();
+-	const { AllTasks } = useSelector((state) => state.task);
+-	const [creating, setCreating] = useState(false);
+-	const [draft, setDraft] = useState('');
++	const { AllTasks } = useSelector((s) => s.task);
++	const project = useSelector(currentProject);
++	const [params, setParams] = useSearchParams();
++	const [search, setSearch] = useState('');
++	const [priority, filter] = useState('');
++	const [late, toggle] = useState(false);
+ 	const [overColumn, setOverColumn] = useState(null);
++	const tasksFor = (status) =>
++		AllTasks.filter(
++			(t) =>
++				t.status === status &&
++				(!late || overdue(t)) &&
++				(!priority || priority === t.priority) &&
++				[issueKey(t), t.task, t.label, t.description]
++					.join(' ')
++					.toLowerCase()
++					.includes(search.trim().toLowerCase()),
++		);
++	const gesture = useRef(null);
+ 
+-	useEffect(() => {
+-		dispatch(getAllTasks());
+-	}, [dispatch]);
+-
+-	const orderMap = useMemo(() => {
+-		const map = {};
+-		AllTasks.forEach((t, i) => {
+-			map[t._id] = i + 1;
+-		});
+-		return map;
+-	}, [AllTasks]);
++	const startMove = (event, item) => {
++		const card = event.currentTarget;
++		if (event.target.closest('a')) event.preventDefault();
++		const bounds = card.getBoundingClientRect();
++		card.setPointerCapture(event.pointerId);
++		gesture.current = {
++			card,
++			item,
++			title: event.target.closest('a'),
++			pointer: event.pointerId,
++			x: event.clientX,
++			y: event.clientY,
++			bounds,
++		};
++	};
+ 
+-	const tasksFor = (status) => AllTasks.filter((t) => t.status === status);
++	const columnAt = (event) =>
++		document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-column]')?.dataset
++			.column;
+ 
+-	const submitCreate = (e) => {
+-		e.preventDefault();
+-		const trimmed = draft.trim();
+-		if (!trimmed) return;
+-		dispatch(addTask(trimmed));
+-		setDraft('');
+-		setCreating(false);
++	// Keep the pointer captured while distant columns scroll into reach.
++	const scrollEdges = (drag) => {
++		if (gesture.current !== drag) return;
++		if (!drag.card.isConnected) {
++			drag.preview.remove();
++			gesture.current = null;
++			setOverColumn(null);
++			return;
++		}
++		const { clientX: x, clientY: y } = drag;
++		const columns = drag.card.closest('.board__columns');
++		const rect = columns.getBoundingClientRect();
++		const dx = x > rect.right - 32 ? 10 : x < rect.left + 32 ? -10 : 0;
++		const dy = y > window.innerHeight - 58 ? 12 : y < 105 ? -12 : 0;
++		if (dx) columns.scrollLeft += dx;
++		if (dy) window.scrollBy(0, dy);
++		if (dx || dy) setOverColumn(columnAt(drag));
++		requestAnimationFrame(() => scrollEdges(drag));
++	};
++	const trackMove = (event) => {
++		const drag = gesture.current;
++		if (!drag || drag.pointer !== event.pointerId) return;
++		const dx = event.clientX - drag.x;
++		const dy = event.clientY - drag.y;
++		if (!drag.preview) {
++			if (Math.hypot(dx, dy) < 5) return;
++			const preview = drag.card.cloneNode(true);
++			preview.inert = true;
++			preview.classList.add('drag-preview');
++			preview.style.width = drag.bounds.width + 'px';
++			document.body.append(preview);
++			drag.preview = preview;
++			drag.card.classList.add('dragging');
++			requestAnimationFrame(() => scrollEdges(drag));
++		}
++		drag.clientX = event.clientX;
++		drag.clientY = event.clientY;
++		drag.preview.style.transform = `translate(${drag.bounds.left + dx}px, ${drag.bounds.top + dy}px) rotate(2deg)`;
++		setOverColumn(columnAt(event));
+ 	};
+ 
+-	const handleDrop = (e, status) => {
+-		e.preventDefault();
++	const finishMove = (event) => {
++		const drag = gesture.current;
++		if (!drag || drag.pointer !== event.pointerId) return;
++		gesture.current = null;
++		drag.preview?.remove();
++		drag.card.classList.remove('dragging');
+ 		setOverColumn(null);
+-		const raw = e.dataTransfer.getData('text/plain');
+-		if (!raw) return;
+-		try {
+-			const { id, fromStatus } = JSON.parse(raw);
+-			if (fromStatus !== status) dispatch(moveTask(id, status));
+-		} catch {
+-			// ignore malformed drag payload
++		if (event.type !== 'pointerup') return;
++		if (!drag.preview) {
++			if (drag.title) setParams({ edit: drag.item._id });
++			return;
+ 		}
++		const status = columnAt(event);
++		if (status && status !== drag.item.status) dispatch(moveTask(drag.item._id, status));
+ 	};
+ 
++	useEffect(
++		() => () => {
++			gesture.current?.preview?.remove();
++			gesture.current = null;
++		},
++		[],
++	);
++
+ 	return (
+-		<div className='board'>
+-			<div className='board__header'>
+-				<div>
+-					<h1 className='board__title'>Task Manager</h1>
+-					<p className='board__subtitle'>
+-						Drag cards between columns to update their status
+-					</p>
+-				</div>
+-				<div className='board__actions'>
+-					{creating ? (
+-						<form className='create-form' onSubmit={submitCreate}>
+-							<input
+-								autoFocus
+-								value={draft}
+-								onChange={(e) => setDraft(e.target.value)}
+-								placeholder='What needs to be done?'
+-							/>
+-							<button type='submit' className='btn btn--primary'>
+-								Add task
+-							</button>
+-							<button
+-								type='button'
+-								className='btn btn--ghost'
+-								onClick={() => {
+-									setCreating(false);
+-									setDraft('');
+-								}}
+-							>
+-								<FiX />
+-							</button>
+-						</form>
+-					) : (
+-						<button
+-							className='btn btn--primary'
+-							onClick={() => setCreating(true)}
+-						>
+-							<FiPlus />
+-							Create task
+-						</button>
+-					)}
+-				</div>
++		<div className="board">
++			<p className="board__subtitle">Projects &nbsp; / &nbsp; {project?.name || 'Personal'}</p>
++			<div className="board__header">
++				<h1 className="board__title">{project?.name || 'Personal'} board</h1>
++				<div className="spacer" />
++				{project && <Team />}
++				<button className="btn btn--primary" onClick={() => setParams({ create: 'backlog' })}>
++					<FiPlus /> Create task
++				</button>
+ 			</div>
+-
+-			<div className='board__columns'>
++			<div className="filters row">
++				<input
++					type="search"
++					className="board-search"
++					aria-label="Search board"
++					placeholder="Search board"
++					value={search}
++					onChange={(e) => setSearch(e.target.value)}
++				/>
++				<select
++					aria-label="Priority filter"
++					value={priority}
++					onChange={(e) => filter(e.target.value)}
++				>
++					<option value="">All priorities</option>
++					{priorities.map((v) => (
++						<option key={v}>{v}</option>
++					))}
++				</select>
++				<button aria-pressed={late} onClick={() => toggle(!late)}>
++					Overdue
++				</button>
++				{(late || priority || search) && (
++					<button
++						onClick={() => {
++							toggle(false);
++							filter('');
++							setSearch('');
++						}}
++					>
++						Clear
++					</button>
++				)}
++			</div>
++			<Details key={params.toString()} />
++			<div
++				className="board__columns"
++				onPointerMove={trackMove}
++				onPointerUp={finishMove}
++				onPointerCancel={finishMove}
++				onLostPointerCapture={finishMove}
++			>
+ 				{STATUSES.map((s) => {
+ 					const tasks = tasksFor(s.key);
+ 					return (
+ 						<section
+ 							key={s.key}
+-							className={`column column--${s.key}${
+-								overColumn === s.key ? ' column--over' : ''
+-							}`}
+-							onDragOver={(e) => {
+-								e.preventDefault();
+-								if (overColumn !== s.key) setOverColumn(s.key);
+-							}}
+-							onDrop={(e) => handleDrop(e, s.key)}
++							className={`column column--${s.key}${overColumn === s.key ? ' column--over' : ''}`}
++							data-column={s.key}
+ 						>
+-							<header className='column__header'>
+-								<span className='column__dot' style={{ backgroundColor: s.color }} />
+-								<span className='column__title'>{s.label}</span>
+-								<span className='column__count'>{tasks.length}</span>
++							<header className="column__header">
++								<span className="column__dot" style={{ backgroundColor: s.color }} />
++								<span className="column__title">{s.label}</span>
++								<span className="column__count">{tasks.length}</span>
+ 							</header>
+-							<div className='column__body'>
++							<div className="column__body">
+ 								{tasks.map((t) => (
+ 									<TaskCard
+ 										key={t._id}
+ 										item={t}
+-										issueKey={`TM-${orderMap[t._id]}`}
+-										onDragEnd={() => setOverColumn(null)}
++										open={() => setParams({ edit: t._id })}
++
++										onMoveStart={startMove}
+ 									/>
+ 								))}
+ 								{tasks.length === 0 && (
+-									<div className='column__empty'>Drop tasks here</div>
++									<div className="column__empty">
++										{search || priority || late ? 'No matches' : 'Drop tasks here'}
++									</div>
+ 								)}
++								<button className="btn btn--ghost" onClick={() => setParams({ create: s.key })}>
++									<FiPlus /> Create task
++								</button>
+ 							</div>
+ 						</section>
+ 					);
+@@ -139,4 +207,4 @@ const TaskManager = () => {
+ 	);
+ };
+ 
+-export default TaskManager;
+\ No newline at end of file
++export default TaskManager;
+diff --git a/client/src/redux/taskSlice.js b/client/src/redux/taskSlice.js
+index 7d6cd96..5862f3a 100644
+--- a/client/src/redux/taskSlice.js
++++ b/client/src/redux/taskSlice.js
+@@ -1,109 +1,103 @@
+ import { createSlice } from '@reduxjs/toolkit';
+-import api from '../api';
+ import { toast } from 'react-toastify';
++import api from '../api';
+ 
+ const initialState = {
+-	TaskData: null,
+ 	AllTasks: [],
+-	isLoading: false,
+-	error: null,
++	projects: [],
++	active: '',
++	loading: true,
++	error: '',
++	request: 0,
+ };
+-
+-export const taskSlice = createSlice({
+-	name: 'Task',
++const slice = createSlice({
++	name: 'task',
+ 	initialState,
+ 	reducers: {
+-		taskAdded: (state, action) => {
+-			state.AllTasks = [action.payload, ...state.AllTasks];
+-		},
+-		tasksLoaded: (state, action) => {
+-			state.AllTasks = action.payload;
+-		},
+-		taskUpdated: (state, action) => {
+-			state.AllTasks = state.AllTasks.map((t) =>
+-				t._id === action.payload._id ? action.payload : t
+-			);
++		projects(state, { payload }) {
++			state.projects = payload;
+ 		},
+-		taskRemoved: (state, action) => {
+-			state.AllTasks = state.AllTasks.filter((t) => t._id !== action.payload);
++		select(state, { payload }) {
++			state.active = payload;
++			state.AllTasks = [];
++			state.loading = true;
++			state.error = '';
++			state.request++;
+ 		},
+-		taskLoading: (state) => {
+-			state.isLoading = true;
++		begin(state) {
++			state.request++;
+ 		},
+-		taskLoaded: (state) => {
+-			state.isLoading = false;
+-		},
+-		taskError: (state, action) => {
+-			state.error = action.payload;
++		loaded(state, { payload }) {
++			if (state.request === payload.request) {
++				state.AllTasks = payload.tasks;
++				state.error = payload.error;
++				state.loading = false;
++			}
+ 		},
+ 	},
++	extraReducers: (builder) =>
++		builder.addCase('auth/logoutSuccess', (state) => ({
++			...initialState,
++			request: state.request + 1,
++		})),
+ });
+-
+-export const {
+-	taskAdded,
+-	tasksLoaded,
+-	taskUpdated,
+-	taskRemoved,
+-	taskLoading,
+-	taskLoaded,
+-	taskError,
+-} = taskSlice.actions;
+-
+-export default taskSlice.reducer;
+-
+-export const addTask = (task) => async (dispatch) => {
++export default slice.reducer;
++const message = (e) => e.response?.data?.message || 'Unable to reach the server';
++export const getAllTasks = () => async (dispatch, get) => {
++	dispatch(slice.actions.begin());
++	const { active, request } = get().task;
+ 	try {
+-		const { data } = await api.post('/task/add', { task });
+-		dispatch(taskAdded(data));
+-		toast.success('Task added');
+-		return data;
+-	} catch (error) {
+-		toast.error(error.response?.data?.message || 'Failed to add task');
+-		throw error;
++		const { data } = await api.get('/task/tasks', { params: { project: active } });
++		dispatch(slice.actions.loaded({ request, tasks: data, error: '' }));
++	} catch (e) {
++		dispatch(slice.actions.loaded({ request, tasks: [], error: message(e) }));
+ 	}
+ };
+-
+-export const getAllTasks = () => async (dispatch) => {
+-	dispatch(taskLoading());
+-	try {
+-		const { data } = await api.get('/task/tasks');
+-		dispatch(tasksLoaded(data));
+-	} catch (error) {
+-		const message = error.response?.data?.message || 'Failed to load tasks';
+-		dispatch(taskError(message));
+-		toast.error(message);
+-	} finally {
+-		dispatch(taskLoaded());
+-	}
++export const selectProject = (id) => (dispatch, get) => {
++	localStorage.setItem('project:' + get().auth.currentUser.id, id);
++	dispatch(slice.actions.select(id));
++	return dispatch(getAllTasks());
+ };
+-
+-export const moveTask = (id, status) => async (dispatch) => {
++export const loadProjects =
++	(restore = false) =>
++	async (dispatch, get) => {
++		const user = get().auth.currentUser;
++		if (!user) return;
++		try {
++			const { data } = await api.get('/task/projects');
++			if (get().auth.currentUser !== user) return;
++			dispatch(slice.actions.projects(data));
++			const id = restore ? localStorage.getItem('project:' + user.id) : get().task.active;
++			if (restore || (id && !data.some((p) => p._id === id)))
++				await dispatch(selectProject(data.some((p) => p._id === id) ? id : ''));
++			else await dispatch(getAllTasks());
++		} catch (e) {
++			toast.error(message(e));
++			if (get().auth.currentUser === user) dispatch(getAllTasks());
++		}
++	};
++export const createProject = (name) => async (dispatch, get) => {
+ 	try {
+-		const { data } = await api.put(`/task/${id}`, { status });
+-		dispatch(taskUpdated(data));
+-	} catch (error) {
+-		toast.error(error.response?.data?.message || 'Failed to move task');
++		const { data } = await api.post('/task/projects', { name });
++		dispatch(slice.actions.projects([...get().task.projects, data]));
++		await dispatch(selectProject(data._id));
++		return true;
++	} catch (e) {
++		toast.error(message(e));
++		return false;
+ 	}
+ };
+-
+-export const editTask = (id, task) => async (dispatch) => {
+-	try {
+-		const { data } = await api.put(`/task/edit/${id}`, { task });
+-		dispatch(taskUpdated(data));
+-		toast.success('Task updated');
+-		return data;
+-	} catch (error) {
+-		toast.error(error.response?.data?.message || 'Failed to update task');
+-		throw error;
+-	}
+-};
+-
+-export const deleteItem = (id) => async (dispatch) => {
++export const changeTask = (method, path, data) => async (dispatch, get) => {
++	const { active } = get().task;
+ 	try {
+-		await api.delete(`/task/${id}`);
+-		dispatch(taskRemoved(id));
+-		toast.success('Task deleted');
+-	} catch (error) {
+-		toast.error(error.response?.data?.message || 'Failed to delete task');
++		await api({ method, url: '/task/' + path, data, params: { project: active } });
++		if (active === get().task.active) await dispatch(getAllTasks());
++		return true;
++	} catch (e) {
++		toast.error(message(e));
++		if (e.response?.status === 409) dispatch(getAllTasks());
++		return false;
+ 	}
+ };
++export const moveTask = (id, status) => changeTask('put', id, { status });
++export const currentProject = (s) => s.task.projects.find((p) => p._id === s.task.active);
+diff --git a/client/vite.config.js b/client/vite.config.js
+index 44f1bed..4b48e99 100644
+--- a/client/vite.config.js
++++ b/client/vite.config.js
+@@ -1,6 +1,5 @@
+ import { defineConfig } from 'vite';
+ import react from '@vitejs/plugin-react';
+-import path from 'path';
+ 
+ // https://vitejs.dev/config/
+ export default defineConfig({
+@@ -8,21 +7,9 @@ export default defineConfig({
+ 	server: {
+ 		port: 5173,
+ 		proxy: {
++			'/socket.io': { target: 'http://localhost:4000', ws: true },
+ 			'/auth': { target: 'http://localhost:4000', changeOrigin: true },
+ 			'/task/': { target: 'http://localhost:4000', changeOrigin: true },
+ 		},
+-		configureServer(server) {
+-			server.middlewares.use((req, res, next) => {
+-				// Serve index.html for client-side routes (React Router)
+-				// Exclude API routes, auth routes, and task routes (proxy target)
+-				if (!req.path.startsWith('/api') && !req.path.startsWith('/auth') && !req.path.startsWith('/task')) {
+-					if (req.method === 'GET') {
+-						res.sendFile(path.resolve(__dirname, 'index.html'));
+-						return;
+-					}
+-				}
+-				next();
+-			});
+-		},
+ 	},
+-});
+\ No newline at end of file
++});
+diff --git a/package-lock.json b/package-lock.json
+index f4110b6..46206eb 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -10,7 +10,8 @@
+ 			"license": "MIT",
+ 			"devDependencies": {
+ 				"concurrently": "^8.2.2",
+-				"nodemon": "^3.1.0"
++				"nodemon": "^3.1.0",
++				"prettier": "^3.10.3"
+ 			}
+ 		},
+ 		"node_modules/@babel/runtime": {
+@@ -511,6 +512,22 @@
+ 				"url": "https://github.com/sponsors/jonschlinkert"
+ 			}
+ 		},
++		"node_modules/prettier": {
++			"version": "3.10.3",
++			"resolved": "https://registry.npmjs.org/prettier/-/prettier-3.10.3.tgz",
++			"integrity": "sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==",
++			"dev": true,
++			"license": "MIT",
++			"bin": {
++				"prettier": "bin/prettier.cjs"
++			},
++			"engines": {
++				"node": ">=14"
++			},
++			"funding": {
++				"url": "https://github.com/prettier/prettier?sponsor=1"
++			}
++		},
+ 		"node_modules/pstree.remy": {
+ 			"version": "1.1.8",
+ 			"resolved": "https://registry.npmjs.org/pstree.remy/-/pstree.remy-1.1.8.tgz",
+diff --git a/package.json b/package.json
+index c82ab59..4124f32 100644
+--- a/package.json
++++ b/package.json
+@@ -7,10 +7,14 @@
+ 		"server": "nodemon server/server.js",
+ 		"client": "npm --prefix client run dev",
+ 		"dev": "concurrently \"npm run server\" \"npm run client\"",
+-		"start": "npm run dev"
++		"start": "npm run dev",
++		"test": "node --test server/test/*.test.js",
++		"build": "npm --prefix client run build",
++		"production": "NODE_ENV=production node server/server.js"
+ 	},
+ 	"devDependencies": {
+ 		"concurrently": "^8.2.2",
+-		"nodemon": "^3.1.0"
++		"nodemon": "^3.1.0",
++		"prettier": "^3.10.3"
+ 	}
+ }
+diff --git a/render.yaml b/render.yaml
+new file mode 100644
+index 0000000..6422d1c
+--- /dev/null
++++ b/render.yaml
+@@ -0,0 +1,15 @@
++services:
++  - type: web
++    name: flowpilot
++    runtime: node
++    plan: free
++    buildCommand: npm ci --prefix client --include=dev && npm ci --prefix server --omit=dev && npm run build
++    startCommand: npm run production
++    healthCheckPath: /api/health
++    envVars:
++      - key: JWT_SECRET
++        generateValue: true
++      - key: MONGO_URI
++        sync: false
++      - key: NODE_VERSION
++        value: "22"
+diff --git a/server/config.js b/server/config.js
+index 2ab25c8..e8874ef 100644
+--- a/server/config.js
++++ b/server/config.js
+@@ -7,6 +7,6 @@ module.exports = {
+ 	mongoURI: process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/taskmanager',
+ 	jwtSecret: process.env.JWT_SECRET || 'dev_secret_change_me',
+ 	jwtExpiresIn: process.env.JWT_EXPIRES_IN || '24h',
+-	clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
++	clientUrl: process.env.CLIENT_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173',
+ 	nodeEnv: process.env.NODE_ENV || 'development',
+ };
+diff --git a/server/controllers/demo.js b/server/controllers/demo.js
+new file mode 100644
+index 0000000..2763d9e
+--- /dev/null
++++ b/server/controllers/demo.js
+@@ -0,0 +1,67 @@
++const { randomUUID } = require('node:crypto');
++const jwt = require('jsonwebtoken');
++const { jwtSecret } = require('../config');
++const User = require('../models/user.model');
++const Project = require('../models/project.model');
++const Task = require('../models/task.model');
++module.exports = async (req, res, next) => {
++	try {
++		const expiresAt = new Date(Date.now() + 86400000);
++		const create = (username) =>
++			User.create({
++				username,
++				email: randomUUID() + '@example.invalid',
++				password: randomUUID(),
++				expiresAt,
++			});
++		const [owner, editor] = await Promise.all([create('Alex Morgan'), create('Sam Rivera')]);
++		const project = await Project.create({
++			name: 'Website launch',
++			owner: owner._id,
++			members: [editor._id],
++			expiresAt,
++		});
++		const cards = [
++			['Plan the launch retrospective', 'backlog', 'Low', 'Planning', 7],
++			['Research onboarding friction', 'backlog', 'Medium', 'Research', 5],
++			['Review landing page copy', 'todo', 'High', 'Content', 1],
++			['Check keyboard navigation', 'todo', 'Urgent', 'QA', -1],
++			['Build responsive navigation', 'doing', 'High', 'Engineering', 2],
++			['Polish mobile typography', 'doing', 'Medium', 'Design', 3],
++			['Approve the color palette', 'done', 'Low', 'Design', -2],
++			['Set up preview environment', 'done', 'Medium', 'Engineering', -3],
++		];
++		await Task.insertMany(
++			cards.map(([task, status, priority, label, days], i) => ({
++				task,
++				status,
++				priority,
++				label,
++				createdBy: owner._id,
++				project: project._id,
++				expiresAt,
++				assignee: i % 2 ? owner._id : editor._id,
++				due: new Date(Date.now() + days * 86400000).toISOString().slice(0, 10),
++				subtasks:
++					i % 2
++						? []
++						: [
++								{ text: 'Review requirements', done: true },
++								{ text: 'Confirm with team', done: status === 'done' },
++							],
++				activity: [{ by: owner.username, action: 'Created task' }],
++			})),
++		);
++		res
++			.status(201)
++			.json({
++				id: owner.id,
++				username: owner.username,
++				demo: true,
++				project: project.id,
++				token: jwt.sign({ id: owner.id, demo: true, expiresAt }, jwtSecret, { expiresIn: '24h' }),
++			});
++	} catch (e) {
++		next(e);
++	}
++};
+diff --git a/server/controllers/taskController.js b/server/controllers/taskController.js
+index 7a68012..982ff91 100644
+--- a/server/controllers/taskController.js
++++ b/server/controllers/taskController.js
+@@ -1,89 +1,115 @@
+ const Task = require('../models/task.model');
+-
+-const addTask = async (req, res, next) => {
+-	try {
+-		const { task } = req.body;
+-
+-		if (!task || !task.trim()) {
+-			return res.status(400).json({ message: 'Please enter a task' });
+-		}
+-		if (task.trim().length < 10) {
+-			return res.status(400).json({ message: 'Task must be at least 10 characters' });
+-		}
+-
+-		const created = await Task.create({ task: task.trim(), createdBy: req.user.id });
+-		return res.status(201).json(created);
+-	} catch (err) {
+-		next(err);
+-	}
++const Project = require('../models/project.model');
++const User = require('../models/user.model');
++const { isObjectIdOrHexString: valid } = require('mongoose');
++const allowed = (id) => ({ $or: [{ owner: id }, { members: id }] });
++const populated = (query) => query.populate('owner members', 'username');
++const projects = async (req, res) =>
++	res.json(await populated(Project.find(allowed(req.user.id))).sort({ createdAt: 1 }));
++const createProject = async (req, res) => {
++	const { name } = req.body;
++	if (typeof name !== 'string' || !name.trim())
++		return res.status(400).json({ message: 'Enter a project name' });
++	const project = await Project.create({ name, owner: req.user.id, expiresAt: req.user.expiresAt });
++	res.status(201).json(await populated(Project.findById(project._id)));
+ };
+-
+-const getAllTasks = async (req, res, next) => {
+-	try {
+-		const tasks = await Task.find({ createdBy: req.user.id }).sort({ createdAt: -1 });
+-		return res.status(200).json(tasks);
+-	} catch (err) {
+-		next(err);
+-	}
++const addMember = async (req, res) => {
++	if (req.user.demo)
++		return res.status(403).json({ message: 'Demo accounts cannot add team members' });
++	const project = await Project.findOne({ _id: req.params.id, owner: req.user.id });
++	if (!project) return res.status(403).json({ message: 'Only owners can add members' });
++	const member = await User.findOne({
++		expiresAt: { $exists: false },
++		email: String(req.body.email).trim().toLowerCase(),
++	});
++	if (!member) return res.status(404).json({ message: 'No registered account with this email' });
++	if (member.id === req.user.id) return res.status(400).json({ message: 'Already the owner' });
++	project.members.addToSet(member._id);
++	await project.save();
++	req.app
++		.get('io')
++		?.to([req.user.id, ...project.members.map(String)])
++		.emit('projects');
++	res.json(await populated(Project.findById(project._id)));
+ };
+-
+-const editTask = async (req, res, next) => {
+-	try {
+-		const { task } = req.body;
+-
+-		if (!task || task.trim().length < 10) {
+-			return res.status(400).json({ message: 'Task must be at least 10 characters' });
+-		}
+-
+-		const updated = await Task.findOneAndUpdate(
+-			{ _id: req.params.id, createdBy: req.user.id },
+-			{ task: task.trim() },
+-			{ new: true, runValidators: true }
+-		);
+-		if (!updated) return res.status(404).json({ message: 'Task not found' });
+-
+-		return res.status(200).json(updated);
+-	} catch (err) {
+-		next(err);
++const scope = async (req, res, next) => {
++	const project = req.query.project;
++	const user = await User.findById(req.user.id).select('username');
++	if (!user) return res.status(401).json({ message: 'Sign in again' });
++	req.actor = user.username;
++	req.filter = { project: null, createdBy: user._id };
++	req.people = [user.id];
++	if (project) {
++		const team = valid(project) && (await Project.findOne({ _id: project, ...allowed(user._id) }));
++		if (!team) return res.status(404).json({ message: 'Project unavailable' });
++		req.filter = { project: team._id };
++		req.people = [team.owner, ...team.members].map(String);
+ 	}
++	if (req.method !== 'GET')
++		res.on('finish', () => {
++			if (res.statusCode < 300)
++				req.app
++					.get('io')
++					?.to(req.people)
++					.emit('tasks', req.query.project || '');
++		});
++	next();
+ };
+-
+-const ALLOWED_STATUSES = ['backlog', 'todo', 'doing', 'done'];
+-
+-const statusChange = async (req, res, next) => {
+-	try {
+-		const { status } = req.body;
+-		const task = await Task.findOne({ _id: req.params.id, createdBy: req.user.id });
+-		if (!task) return res.status(404).json({ message: 'Task not found' });
+-
+-		if (!status) {
+-			return res.status(400).json({ message: 'Status is required' });
+-		}
+-
+-		if (!ALLOWED_STATUSES.includes(status)) {
+-			return res.status(400).json({ message: 'Invalid status value' });
+-		}
+-
+-		task.status = status;
+-		const updated = await task.save();
+-		return res.status(200).json(updated);
+-	} catch (err) {
+-		next(err);
++const getAllTasks = async (req, res) =>
++	res.json(await Task.find(req.filter).sort({ createdAt: -1 }));
++const fields = [
++	'task',
++	'description',
++	'priority',
++	'label',
++	'due',
++	'status',
++	'subtasks',
++	'assignee',
++];
++const save = async (req, res) => {
++	const id = req.params.id;
++	const task = id
++		? valid(id) && (await Task.findOne({ ...req.filter, _id: id }))
++		: new Task({ ...req.filter, createdBy: req.user.id, expiresAt: req.user.expiresAt });
++	if (!task) return res.status(404).json({ message: 'Task unavailable' });
++	if (req.method === 'DELETE') {
++		await task.deleteOne();
++		return res.json({ id });
+ 	}
+-};
+-
+-const deleteTask = async (req, res, next) => {
+-	try {
+-		const removed = await Task.findOneAndDelete({
+-			_id: req.params.id,
+-			createdBy: req.user.id,
++	const body = req.body;
++	if (body.version !== undefined && task.__v !== body.version)
++		return res.status(409).json({ message: 'Task changed. Reopen it to see the latest changes.' });
++	if (req.path.startsWith('/comment/')) {
++		const text = body.text;
++		if (typeof text !== 'string' || !text.trim() || text.length > 2000)
++			return res.status(400).json({ message: 'Enter a comment up to 2000 characters' });
++		const updated = await Task.findOneAndUpdate(
++			{ ...req.filter, _id: id },
++			{ $push: { comments: { by: req.actor, text: text.trim() } } },
++			{ new: true, runValidators: true },
++		);
++		return res.json(updated);
++	} else {
++		const move = id && !req.path.startsWith('/edit/');
++		if (move && !body.status) return res.status(400).json({ message: 'Choose a status' });
++		if (!move && (typeof body.task !== 'string' || !body.task.trim()))
++			return res.status(400).json({ message: 'Enter a summary' });
++		if (body.assignee && !req.people.includes(body.assignee))
++			return res.status(400).json({ message: 'Choose a project member' });
++		for (const field of move ? ['status'] : fields)
++			if (body[field] !== undefined) task[field] = body[field];
++		const changed = task.directModifiedPaths().filter((f) => fields.includes(f));
++		task.activity.push({
++			by: req.actor,
++			action: !id
++				? 'Created task'
++				: move
++					? 'Moved to ' + task.status
++					: 'Updated ' + (changed.join(', ') || 'task'),
+ 		});
+-		if (!removed) return res.status(404).json({ message: 'Task not found' });
+-
+-		return res.status(200).json({ message: 'Task deleted', id: removed._id });
+-	} catch (err) {
+-		next(err);
+ 	}
++	await task.save();
++	res.status(id ? 200 : 201).json(task);
+ };
+-
+-module.exports = { addTask, getAllTasks, editTask, statusChange, deleteTask };
++module.exports = { addMember, projects, createProject, scope, getAllTasks, save };
+diff --git a/server/live.js b/server/live.js
+new file mode 100644
+index 0000000..a932508
+--- /dev/null
++++ b/server/live.js
+@@ -0,0 +1,25 @@
++const { Server } = require('socket.io');
++const jwt = require('jsonwebtoken');
++const { clientUrl, jwtSecret } = require('./config');
++module.exports = function attach(server, app) {
++	const io = new Server(server, { cors: { origin: clientUrl } });
++	io.use((socket, next) => {
++		try {
++			const { id, exp } = jwt.verify(socket.handshake.auth.token, jwtSecret);
++			socket.data = { id, exp };
++			next();
++		} catch {
++			next(new Error('Sign in again'));
++		}
++	});
++	io.on('connection', (socket) => {
++		socket.join(socket.data.id);
++		const timeout = setTimeout(
++			() => socket.disconnect(),
++			Math.min(2147483647, socket.data.exp * 1000 - Date.now()),
++		);
++		socket.on('disconnect', () => clearTimeout(timeout));
++	});
++	app.set('io', io);
++	return io;
++};
+diff --git a/server/middleware/error.js b/server/middleware/error.js
+index 27485ed..487153a 100644
+--- a/server/middleware/error.js
++++ b/server/middleware/error.js
+@@ -4,9 +4,13 @@ const notFound = (req, res) => {
+ 
+ // eslint-disable-next-line no-unused-vars
+ const errorHandler = (err, req, res, next) => {
++	if (err.name === 'ValidationError' || err.name === 'CastError')
++		return res.status(400).json({ message: 'Check the task or project details' });
++	if (err.name === 'VersionError')
++		return res.status(409).json({ message: 'Task changed. Reopen it to see the latest changes.' });
+ 	console.error(err.stack);
+ 	const status = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
+-	res.status(status).json({ message: err.message || 'Server error' });
++	res.status(status).json({ message: status >= 500 ? 'Server error' : err.message });
+ };
+ 
+ module.exports = { notFound, errorHandler };
+diff --git a/server/models/project.model.js b/server/models/project.model.js
+new file mode 100644
+index 0000000..38b5c8b
+--- /dev/null
++++ b/server/models/project.model.js
+@@ -0,0 +1,14 @@
++const mongoose = require('mongoose');
++const user = { type: mongoose.Schema.Types.ObjectId, ref: 'User' };
++module.exports = mongoose.model(
++	'Project',
++	new mongoose.Schema(
++		{
++			expiresAt: { type: Date, expires: 0 },
++			name: { type: String, required: true, trim: true, maxlength: 60 },
++			owner: { ...user, required: true, index: true },
++			members: [user],
++		},
++		{ timestamps: true },
++	),
++);
+diff --git a/server/models/task.model.js b/server/models/task.model.js
+index 9af265d..4fc0e87 100644
+--- a/server/models/task.model.js
++++ b/server/models/task.model.js
+@@ -1,20 +1,37 @@
+ const mongoose = require('mongoose');
+-
+-const taskSchema = new mongoose.Schema(
++const user = { type: mongoose.Schema.Types.ObjectId, ref: 'User' };
++const schema = new mongoose.Schema(
+ 	{
+-		task: { type: String, required: true, minlength: 10, trim: true },
+-		status: {
++		expiresAt: { type: Date, expires: 0 },
++		task: { type: String, required: true, trim: true, maxlength: 240 },
++		description: { type: String, maxlength: 5000, default: '' },
++		priority: { type: String, enum: ['Low', 'Medium', 'High', 'Urgent'], default: 'Medium' },
++		label: { type: String, trim: true, maxlength: 32, default: '' },
++		due: {
+ 			type: String,
+-			default: 'backlog',
+-		},
+-		createdBy: {
+-			type: mongoose.Schema.Types.ObjectId,
+-			ref: 'User',
+-			required: true,
+-			index: true,
++			default: '',
++			validate: (v) =>
++				!v ||
++				(/^\d{4}-\d\d-\d\d$/.test(v) &&
++					!isNaN(Date.parse(v)) &&
++					new Date(v).toISOString().slice(0, 10) === v),
+ 		},
++		subtasks: [
++			{ text: { type: String, required: true, trim: true, maxlength: 200 }, done: Boolean },
++		],
++		status: { type: String, enum: ['backlog', 'todo', 'doing', 'done'], default: 'backlog' },
++		createdBy: { ...user, required: true, index: true },
++		project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', index: true, default: null },
++		assignee: { ...user, default: null },
++		activity: [{ by: String, action: String, at: { type: Date, default: Date.now } }],
++		comments: [
++			{
++				by: String,
++				text: { type: String, required: true, trim: true, maxlength: 2000 },
++				at: { type: Date, default: Date.now },
++			},
++		],
+ 	},
+-	{ timestamps: true }
++	{ timestamps: true, optimisticConcurrency: true },
+ );
+-
+-module.exports = mongoose.model('Task', taskSchema);
+\ No newline at end of file
++module.exports = mongoose.model('Task', schema);
+diff --git a/server/models/user.model.js b/server/models/user.model.js
+index 0b12f93..35dcf64 100644
+--- a/server/models/user.model.js
++++ b/server/models/user.model.js
+@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
+ 
+ const userSchema = new mongoose.Schema(
+ 	{
++		expiresAt: { type: Date, expires: 0 },
+ 		username: { type: String, required: true, trim: true },
+ 		email: {
+ 			type: String,
+@@ -13,7 +14,7 @@ const userSchema = new mongoose.Schema(
+ 		},
+ 		password: { type: String, required: true, minlength: 6 },
+ 	},
+-	{ timestamps: true }
++	{ timestamps: true },
+ );
+ 
+ userSchema.pre('save', async function (next) {
+diff --git a/server/package-lock.json b/server/package-lock.json
+index 5037083..87b412b 100644
+--- a/server/package-lock.json
++++ b/server/package-lock.json
+@@ -14,9 +14,11 @@
+         "dotenv": "^16.4.5",
+         "email-validator": "^2.0.4",
+         "express": "^4.21.2",
++        "express-rate-limit": "^8.7.6",
+         "jsonwebtoken": "^9.0.2",
+         "mongoose": "^8.5.1",
+-        "morgan": "^1.10.0"
++        "morgan": "^1.10.0",
++        "socket.io": "^4.8.4"
+       }
+     },
+     "node_modules/@mongodb-js/saslprep": {
+@@ -28,6 +30,30 @@
+         "sparse-bitfield": "^3.0.3"
+       }
+     },
++    "node_modules/@socket.io/component-emitter": {
++      "version": "3.1.2",
++      "resolved": "https://registry.npmjs.org/@socket.io/component-emitter/-/component-emitter-3.1.2.tgz",
++      "integrity": "sha512-9BCxFwvbGg/RsZK9tjXd8s4UcwR0MWeFQ1XEKIQVVvAGJyINdrqKMcTRyLoK8Rse1GjzLV9cwjWV1olXRWEXVA==",
++      "license": "MIT"
++    },
++    "node_modules/@types/cors": {
++      "version": "2.8.19",
++      "resolved": "https://registry.npmjs.org/@types/cors/-/cors-2.8.19.tgz",
++      "integrity": "sha512-mFNylyeyqN93lfe/9CSxOGREz8cpzAhH+E93xJ4xWQf62V8sQ/24reV2nyzUWM6H6Xji+GGHpkbLe7pVoUEskg==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": "*"
++      }
++    },
++    "node_modules/@types/node": {
++      "version": "26.6.12",
++      "resolved": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz",
++      "integrity": "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==",
++      "license": "MIT",
++      "dependencies": {
++        "undici-types": "~8.9.0"
++      }
++    },
+     "node_modules/@types/webidl-conversions": {
+       "version": "7.0.3",
+       "resolved": "https://registry.npmjs.org/@types/webidl-conversions/-/webidl-conversions-7.0.3.tgz",
+@@ -43,6 +69,15 @@
+         "@types/webidl-conversions": "*"
+       }
+     },
++    "node_modules/@types/ws": {
++      "version": "8.18.2",
++      "resolved": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
++      "integrity": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": "*"
++      }
++    },
+     "node_modules/accepts": {
+       "version": "1.3.8",
+       "resolved": "https://registry.npmjs.org/accepts/-/accepts-1.3.8.tgz",
+@@ -306,6 +341,58 @@
+         "url": "https://opencollective.com/express"
+       }
+     },
++    "node_modules/engine.io": {
++      "version": "6.6.13",
++      "resolved": "https://registry.npmjs.org/engine.io/-/engine.io-6.6.13.tgz",
++      "integrity": "sha512-KoGsH77uceU1N1dyTEYgHTsEk9aEpwraBlzGtgph/OiCX5v3S27h/uwqKi8K2QLxWNoHDKWE/jW0bWbQrwwSmQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/cors": "^2.8.12",
++        "@types/node": ">=10.0.0",
++        "@types/ws": "^8.5.12",
++        "accepts": "~1.3.4",
++        "cookie": "~0.7.2",
++        "cors": "~2.8.5",
++        "debug": "~4.4.1",
++        "engine.io-parser": "~5.2.1",
++        "ws": "^8.23.0"
++      },
++      "engines": {
++        "node": ">=10.2.0"
++      }
++    },
++    "node_modules/engine.io-parser": {
++      "version": "5.2.3",
++      "resolved": "https://registry.npmjs.org/engine.io-parser/-/engine.io-parser-5.2.3.tgz",
++      "integrity": "sha512-HqD3yTBfnBxIrbnM1DoD6Pcq8NECnh8d4As1Qgh0z5Gg3jRRIqijury0CL3ghu/edArpUYiYqQiDUQBIs4np3Q==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      }
++    },
++    "node_modules/engine.io/node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/engine.io/node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
+     "node_modules/es-define-property": {
+       "version": "1.0.1",
+       "resolved": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz",
+@@ -397,6 +484,48 @@
+         "url": "https://opencollective.com/express"
+       }
+     },
++    "node_modules/express-rate-limit": {
++      "version": "8.7.6",
++      "resolved": "https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.7.6.tgz",
++      "integrity": "sha512-dJhOEVq65pkGdDvM1sw/w8FbZTC+zvbfK53sW/7wXLnIaNw6p9lD9R5jz87T1XAyOKrxU8ICDlibW9VvlZ9p4Q==",
++      "license": "MIT",
++      "dependencies": {
++        "debug": "^4.4.3",
++        "ip-address": "^10.2.0"
++      },
++      "engines": {
++        "node": ">= 16"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/express-rate-limit"
++      },
++      "peerDependencies": {
++        "express": ">= 4.11"
++      }
++    },
++    "node_modules/express-rate-limit/node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/express-rate-limit/node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
+     "node_modules/finalhandler": {
+       "version": "1.3.2",
+       "resolved": "https://registry.npmjs.org/finalhandler/-/finalhandler-1.3.2.tgz",
+@@ -553,6 +682,15 @@
+       "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
+       "license": "ISC"
+     },
++    "node_modules/ip-address": {
++      "version": "10.7.8",
++      "resolved": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz",
++      "integrity": "sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 12"
++      }
++    },
+     "node_modules/ipaddr.js": {
+       "version": "1.9.1",
+       "resolved": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz",
+@@ -1194,6 +1332,115 @@
+       "integrity": "sha512-Rtlj66/b0ICeFzYTuNvX/EF1igRbbnGSvEyT79McoZa/DeGhMyC5pWKOEsZKnpkqtSeovd5FL/bjHWC3CIIvCQ==",
+       "license": "MIT"
+     },
++    "node_modules/socket.io": {
++      "version": "4.8.4",
++      "resolved": "https://registry.npmjs.org/socket.io/-/socket.io-4.8.4.tgz",
++      "integrity": "sha512-9ZV9zg8vN8hO3Y25DhR7nUkJ1VDnBhq5O/JrXhFT9s6+F0gqytSASTHVfCFc2mJXaTfARroErplXlzFWwETZqQ==",
++      "license": "MIT",
++      "dependencies": {
++        "accepts": "~1.3.4",
++        "cors": "~2.8.5",
++        "debug": "~4.4.1",
++        "engine.io": "~6.6.0",
++        "socket.io-adapter": "~2.5.2",
++        "socket.io-parser": "~4.2.4"
++      },
++      "engines": {
++        "node": ">=10.2.0"
++      }
++    },
++    "node_modules/socket.io-adapter": {
++      "version": "2.5.9",
++      "resolved": "https://registry.npmjs.org/socket.io-adapter/-/socket.io-adapter-2.5.9.tgz",
++      "integrity": "sha512-SEuWaysGaqPiGApa6nvwVI5u/7k0U6em6XF4A4RbR8GY1kZUbNDAzw6v9HK/cZ0UQFcdayjLjBYxKjaB1/yPQw==",
++      "license": "MIT",
++      "dependencies": {
++        "debug": "~4.4.1",
++        "ws": "^8.23.0"
++      }
++    },
++    "node_modules/socket.io-adapter/node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/socket.io-adapter/node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
++    "node_modules/socket.io-parser": {
++      "version": "4.2.8",
++      "resolved": "https://registry.npmjs.org/socket.io-parser/-/socket.io-parser-4.2.8.tgz",
++      "integrity": "sha512-MaEK2iu9n/P98lbHyfUbP5nOHpHjH263/awehFrMBuWGFtyc9p+UkdNDZ0/lk+YAJQQC10832Kn3KG2DXyGvwg==",
++      "license": "MIT",
++      "dependencies": {
++        "@socket.io/component-emitter": "~3.1.0",
++        "debug": "~4.4.1"
++      },
++      "engines": {
++        "node": ">=10.0.0"
++      }
++    },
++    "node_modules/socket.io-parser/node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/socket.io-parser/node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
++    "node_modules/socket.io/node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/socket.io/node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
+     "node_modules/sparse-bitfield": {
+       "version": "3.0.3",
+       "resolved": "https://registry.npmjs.org/sparse-bitfield/-/sparse-bitfield-3.0.3.tgz",
+@@ -1246,6 +1493,12 @@
+         "node": ">= 0.6"
+       }
+     },
++    "node_modules/undici-types": {
++      "version": "8.9.0",
++      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
++      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==",
++      "license": "MIT"
++    },
+     "node_modules/unpipe": {
+       "version": "1.0.0",
+       "resolved": "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz",
+@@ -1294,6 +1547,27 @@
+       "engines": {
+         "node": ">=18"
+       }
++    },
++    "node_modules/ws": {
++      "version": "8.23.4",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
+     }
+   }
+ }
+diff --git a/server/package.json b/server/package.json
+index 0621649..85d2e57 100644
+--- a/server/package.json
++++ b/server/package.json
+@@ -13,8 +13,10 @@
+     "dotenv": "^16.4.5",
+     "email-validator": "^2.0.4",
+     "express": "^4.21.2",
++    "express-rate-limit": "^8.7.6",
+     "jsonwebtoken": "^9.0.2",
+     "mongoose": "^8.5.1",
+-    "morgan": "^1.10.0"
++    "morgan": "^1.10.0",
++    "socket.io": "^4.8.4"
+   }
+ }
+diff --git a/server/routes/authRoutes.js b/server/routes/authRoutes.js
+index cddb8c6..03995b9 100644
+--- a/server/routes/authRoutes.js
++++ b/server/routes/authRoutes.js
+@@ -3,7 +3,21 @@ const router = express.Router();
+ 
+ const authController = require('../controllers/authController');
+ 
++const { rateLimit } = require('express-rate-limit');
++const limit = (max) =>
++	rateLimit({
++		windowMs: 15 * 60 * 1000,
++		limit: max,
++		standardHeaders: 'draft-7',
++		legacyHeaders: false,
++		message: { message: 'Too many requests. Please try again in 15 minutes.' },
++	});
++router.use('/demo', limit(15));
++router.use('/register', limit(10));
++router.use('/signin', limit(50));
++
+ router.route('/signin').post(authController.signin);
+ router.route('/register').post(authController.register);
+ 
++router.post('/demo', require('../controllers/demo'));
+ module.exports = router;
+diff --git a/server/routes/taskRoutes.js b/server/routes/taskRoutes.js
+index bd4ef5f..b49db63 100644
+--- a/server/routes/taskRoutes.js
++++ b/server/routes/taskRoutes.js
+@@ -1,14 +1,13 @@
+-const express = require('express');
+-const router = express.Router();
+-
+-const taskController = require('../controllers/taskController');
+-const auth = require('../middleware/auth');
+-
+-router.use(auth);
+-
+-router.route('/add').post(taskController.addTask);
+-router.route('/tasks').get(taskController.getAllTasks);
+-router.route('/edit/:id').put(taskController.editTask);
+-router.route('/:id').put(taskController.statusChange).delete(taskController.deleteTask);
+-
++const router = require('express').Router();
++const c = require('../controllers/taskController');
++const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
++router.use(require('../middleware/auth'));
++router.route('/projects').get(wrap(c.projects)).post(wrap(c.createProject));
++router.post('/projects/:id/members', wrap(c.addMember));
++router.use(wrap(c.scope));
++router.get('/tasks', wrap(c.getAllTasks));
++router.post('/add', wrap(c.save));
++router.put('/edit/:id', wrap(c.save));
++router.post('/comment/:id', wrap(c.save));
++router.route('/:id').put(wrap(c.save)).delete(wrap(c.save));
+ module.exports = router;
+diff --git a/server/server.js b/server/server.js
+index c5a38aa..29da254 100644
+--- a/server/server.js
++++ b/server/server.js
+@@ -9,30 +9,47 @@ const taskRoutes = require('./routes/taskRoutes');
+ const { notFound, errorHandler } = require('./middleware/error');
+ 
+ const app = express();
++if (process.env.RENDER === 'true') app.set('trust proxy', 1);
+ 
+ app.use(
+ 	cors({
+ 		origin: clientUrl,
+ 		credentials: true,
+-	})
++	}),
+ );
+-if (nodeEnv !== 'production') {
++if (nodeEnv === 'development') {
+ 	app.use(morgan('dev'));
+ }
+ app.use(express.json({ limit: '1mb' }));
+ 
+-app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
++app.get('/api/health', (req, res) => {
++	const connected = require('mongoose').connection.readyState === 1;
++	res.status(connected ? 200 : 503).json({ status: connected ? 'ok' : 'unavailable' });
++});
+ 
+ app.use('/auth', authRoutes);
+ app.use('/task', taskRoutes);
+ 
++if (nodeEnv === 'production') {
++	const path = require('node:path');
++	const dist = path.resolve(__dirname, '../client/dist');
++	app.use(express.static(dist));
++	app.get(
++		['/signin', '/signup', '/taskmanager', '/dashboard', '/calendar', '/timeline'],
++		(_, res) => res.sendFile(path.join(dist, 'index.html')),
++	);
++}
+ app.use(notFound);
+ app.use(errorHandler);
+ 
+ const start = async () => {
+ 	try {
++		if (nodeEnv === 'production' && (!process.env.JWT_SECRET || !process.env.MONGO_URI))
++			throw new Error('Configure JWT_SECRET and MONGO_URI');
+ 		await connectDB();
+-		app.listen(port, () => {
++		const server = require('node:http').createServer(app);
++		require('./live')(server, app);
++		server.listen(port, () => {
+ 			console.log(`Server is running on port ${port}`);
+ 		});
+ 	} catch (err) {
+@@ -41,4 +58,5 @@ const start = async () => {
+ 	}
+ };
+ 
+-start();
++if (require.main === module) start();
++module.exports = app;
+diff --git a/server/test/workflow.test.js b/server/test/workflow.test.js
+new file mode 100644
+index 0000000..6e4fad6
+--- /dev/null
++++ b/server/test/workflow.test.js
+@@ -0,0 +1,116 @@
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const mongoose = require('mongoose');
++const { once } = require('node:events');
++const { randomUUID } = require('node:crypto');
++process.env.NODE_ENV = 'test';
++process.env.JWT_SECRET = randomUUID();
++const app = require('../server');
++let io, server, url, owner, other, id, project;
++const dbName = 'flowpilot_test_' + randomUUID().replaceAll('-', '');
++async function call(user, path, method = 'GET', body, status = 200) {
++	const r = await fetch(url + path, {
++		method,
++		headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user?.token },
++		body: JSON.stringify(body),
++	});
++	const data = await r.json();
++	assert.equal(r.status, status, method + ' ' + path + ' ' + (data.message || r.status));
++	return data;
++}
++before(async () => {
++	await mongoose.connect('mongodb://127.0.0.1:27017/' + dbName);
++	server = app.listen(0, '127.0.0.1');
++	io = require('../live')(server, app);
++	await once(server, 'listening');
++	url = 'http://127.0.0.1:' + server.address().port;
++	const register = (username) =>
++		call(
++			null,
++			'/auth/register',
++			'POST',
++			{ username, email: username + '@example.com', password: randomUUID() },
++			201,
++		);
++	owner = await register('pilot');
++	other = await register('member');
++});
++after(async () => {
++	io?.close();
++	server?.close();
++	if (mongoose.connection.name === dbName) await mongoose.connection.dropDatabase();
++	await mongoose.disconnect();
++});
++test('health reports a connected database', async () => {
++	assert.deepEqual(await call(null, '/api/health'), { status: 'ok' });
++});
++test('personal task, dates, checklist, updates, all moves, delete', async () => {
++	const task = await call(
++		owner,
++		'/task/add',
++		'POST',
++		{ task: 'QA', priority: 'Urgent', due: '2027-01-01', subtasks: [{ text: 'Ship', done: true }] },
++		201,
++	);
++	assert.equal(task.subtasks[0].done, true);
++	assert.equal(task.priority, 'Urgent');
++	const path = '/task/' + task._id;
++	for (const from of ['todo', 'doing', 'backlog', 'done']) {
++		for (const to of ['todo', 'doing', 'backlog', 'done']) {
++			await call(owner, path, 'PUT', { status: from });
++			await call(owner, path, 'PUT', { status: to });
++			assert.equal((await call(owner, '/task/tasks'))[0].status, to);
++		}
++	}
++	await call(owner, path, 'PUT', { status: 'other' }, 400);
++	await call(owner, '/task/edit/' + task._id, 'PUT', { task: 'Revised', version: 0 }, 409);
++	await call(owner, '/task/edit/' + task._id, 'PUT', { task: 'Revised', label: 'Design' });
++	assert.equal((await call(owner, '/task/tasks'))[0].label, 'Design');
++	assert.deepEqual(await call(other, '/task/tasks'), []);
++	await call(owner, path, 'DELETE');
++	assert.deepEqual(await call(owner, '/task/tasks'), []);
++});
++test('project board remains separate from Personal', async () => {
++	project = (await call(owner, '/task/projects', 'POST', { name: 'Release' }, 201))._id;
++	const q = '?project=' + project;
++	id = (await call(owner, '/task/add' + q, 'POST', { task: 'Test launch', status: 'doing' }, 201))
++		._id;
++	assert.deepEqual(await call(owner, '/task/tasks'), []);
++	assert.equal((await call(owner, '/task/tasks' + q))[0]._id, id);
++	assert.deepEqual(await call(other, '/task/projects'), []);
++});
++test('team membership, assignment, live notification and comments', { timeout: 8000 }, async () => {
++	const client = require('../../client/node_modules/socket.io-client').io(url, {
++		auth: { token: other.token },
++	});
++	try {
++		await once(client, 'connect');
++		const added = once(client, 'projects');
++		await call(owner, '/task/projects/' + project + '/members', 'POST', { email: other.email });
++		await added;
++		const q = '?project=' + project;
++		assert.equal((await call(other, '/task/tasks' + q))[0]._id, id);
++		const changed = once(client, 'tasks');
++		await call(owner, '/task/edit/' + id + q, 'PUT', { task: 'Review launch', assignee: other.id });
++		assert.deepEqual(await changed, [project]);
++		const task = await call(other, '/task/comment/' + id + q, 'POST', { text: 'Reviewed' });
++		assert.equal(task.assignee, other.id);
++		assert.equal(task.comments[0].by, other.username);
++		await call(other, '/task/' + id + q, 'PUT', { status: 'done' });
++		assert.equal((await call(owner, '/task/tasks' + q))[0].status, 'done');
++	} finally {
++		client.disconnect();
++	}
++});
++test('demo workspace is seeded and every demo record has an expiry', async () => {
++	const demo = await call(null, '/auth/demo', 'POST', {}, 201);
++	const projects = await call(demo, '/task/projects');
++	assert.equal(projects.length, 1);
++	assert.ok(projects[0].expiresAt);
++	const q = '?project=' + demo.project;
++	const tasks = await call(demo, '/task/tasks' + q);
++	assert.equal(tasks.length, 8);
++	assert.ok(tasks.every((t) => t.expiresAt));
++	const added = await call(demo, '/task/add' + q, 'POST', { task: 'Demo card' }, 201);
++	assert.ok(added.expiresAt);
++});
