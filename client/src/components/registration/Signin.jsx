@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
-import { FaJira } from 'react-icons/fa';
 import { signin } from '../../redux/authSlice';
 
 const Signin = () => {
@@ -11,58 +10,57 @@ const Signin = () => {
 
 	const [state, setState] = useState({ email: '', password: '' });
 
-	const handleChange = (e) =>
-		setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+	const handleChange = (e) => setState((prev) => ({ ...prev, [e.target.name]: e.target.value }));
 
 	const handleSubmit = async (e) => {
 		e.preventDefault();
 		try {
 			await dispatch(signin(state));
-			navigate('/dashboard');
+			navigate('/taskmanager');
 		} catch {
 			// error toast is shown inside the slice
 		}
 	};
 
 	return (
-		<div className='auth'>
-			<div className='auth-card'>
-				<div className='auth-card__logo'>
-					<FaJira />
+		<div className="auth">
+			<div className="auth-card">
+				<div className="auth-card__logo">
+					<img width="48" src="/pilot.svg" alt="" />
 					<h1>Sign in</h1>
-					<p>Welcome back to Task Manager</p>
+					<p>Welcome back to FlowPilot</p>
 				</div>
 				<form onSubmit={handleSubmit}>
-					<div className='field'>
-						<label htmlFor='email'>Email</label>
+					<div className="field">
+						<label htmlFor="email">Email</label>
 						<input
-							id='email'
-							type='email'
-							name='email'
+							id="email"
+							type="email"
+							name="email"
 							value={state.email}
-							placeholder='you@example.com'
+							placeholder="you@example.com"
 							onChange={handleChange}
-							autoComplete='email'
+							autoComplete="email"
 						/>
 					</div>
-					<div className='field'>
-						<label htmlFor='password'>Password</label>
+					<div className="field">
+						<label htmlFor="password">Password</label>
 						<input
-							id='password'
-							type='password'
-							name='password'
+							id="password"
+							type="password"
+							name="password"
 							value={state.password}
-							placeholder='••••••••'
+							placeholder="••••••••"
 							onChange={handleChange}
-							autoComplete='current-password'
+							autoComplete="current-password"
 						/>
 					</div>
-					<button className='btn btn--primary btn--block' disabled={isLoading}>
+					<button className="btn btn--primary btn--block" disabled={isLoading}>
 						{isLoading ? 'Signing in…' : 'Sign in'}
 					</button>
 				</form>
-				<div className='auth-card__footer'>
-					New here? <Link to='/signup'>Create an account</Link>
+				<div className="auth-card__footer">
+					New here? <Link to="/signup">Create an account</Link>
 				</div>
 			</div>
 		</div>
