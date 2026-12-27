@@ -46,6 +46,10 @@ function Editor({ item, initial, close }) {
 	async function save(e) {
 		e.preventDefault();
 		const data = Object.fromEntries(new FormData(e.currentTarget));
+		if (data.start && (!data.due || data.start > data.due)) {
+			report('Choose a due date on or after the start date.');
+			return;
+		}
 		data.assignee = data.assignee || null;
 		data.subtasks = draft.trim() ? [...checks, { text: draft.trim(), done: false }] : checks;
 		data.version = version;
@@ -111,6 +115,10 @@ function Editor({ item, initial, close }) {
 								<option key={v}>{v}</option>
 							))}
 						</select>
+					</label>
+					<label>
+						Start date
+						<input type="date" name="start" defaultValue={item?.start || ''} />
 					</label>
 					<label>
 						Due date

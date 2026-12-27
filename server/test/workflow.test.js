@@ -114,3 +114,20 @@ test('demo workspace is seeded and every demo record has an expiry', async () =>
 	const added = await call(demo, '/task/add' + q, 'POST', { task: 'Demo card' }, 201);
 	assert.ok(added.expiresAt);
 });
+test('timeline stores valid ranges and rejects inverted dates', async () => {
+	const task = await call(
+		owner,
+		'/task/add',
+		'POST',
+		{ task: 'Schedule review', start: '2027-02-26', due: '2027-03-02' },
+		201,
+	);
+	assert.equal(task.start, '2027-02-26');
+	const path = '/task/edit/' + task._id;
+	await call(owner, path, 'PUT', { task: task.task, start: '2027-03-03' }, 400);
+	await call(owner, path, 'PUT', { task: task.task, start: '2027-02-27', due: '2027-03-04' });
+	const saved = (await call(owner, '/task/tasks')).find((t) => t._id === task._id);
+	assert.equal(saved.start, '2027-02-27');
+	assert.equal(saved.due, '2027-03-04');
+	await call(owner, '/task/' + task._id, 'DELETE');
+});

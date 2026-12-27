@@ -62,6 +62,7 @@ const fields = [
 	'description',
 	'priority',
 	'label',
+	'start',
 	'due',
 	'status',
 	'subtasks',
