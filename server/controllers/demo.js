@@ -41,6 +41,7 @@ module.exports = async (req, res, next) => {
 				project: project._id,
 				expiresAt,
 				assignee: i % 2 ? owner._id : editor._id,
+				start: new Date(Date.now() + (days - 2 - (i % 4)) * 86400000).toISOString().slice(0, 10),
 				due: new Date(Date.now() + days * 86400000).toISOString().slice(0, 10),
 				subtasks:
 					i % 2
@@ -52,15 +53,13 @@ module.exports = async (req, res, next) => {
 				activity: [{ by: owner.username, action: 'Created task' }],
 			})),
 		);
-		res
-			.status(201)
-			.json({
-				id: owner.id,
-				username: owner.username,
-				demo: true,
-				project: project.id,
-				token: jwt.sign({ id: owner.id, demo: true, expiresAt }, jwtSecret, { expiresIn: '24h' }),
-			});
+		res.status(201).json({
+			id: owner.id,
+			username: owner.username,
+			demo: true,
+			project: project.id,
+			token: jwt.sign({ id: owner.id, demo: true, expiresAt }, jwtSecret, { expiresIn: '24h' }),
+		});
 	} catch (e) {
 		next(e);
 	}
