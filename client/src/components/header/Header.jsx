@@ -86,12 +86,10 @@ export default function Header() {
 					</button>
 				</>
 			) : (
-				<>
-					<Link to="/signin">Sign in</Link>
-					<Link className="new" to="/signup">
-						Sign up
-					</Link>
-				</>
+				<div className="auth-tabs">
+					<NavLink to="/signin">Sign in</NavLink>
+					<NavLink to="/signup">Sign up</NavLink>
+				</div>
 			)}
 			<dialog ref={palette} aria-label="Command menu">
 				<div className="stack">
