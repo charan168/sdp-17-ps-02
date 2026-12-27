@@ -1,104 +1,95 @@
-import { useState } from 'react';
-import { useDispatch } from 'react-redux';
-import { BiPencil, BiTrash, BiCheck } from 'react-icons/bi';
-import { deleteItem, editTask } from '../../redux/taskSlice';
+import { initials } from '../../board';
+import PropTypes from 'prop-types';
+import { useSelector, useDispatch } from 'react-redux';
+import { FiCalendar, FiCheckSquare, FiMessageSquare } from 'react-icons/fi';
+import { moveTask, currentProject } from '../../redux/taskSlice';
+import { statuses, issueKey, fmt, overdue } from '../../board';
 
-const STATUS_LABELS = {
-	backlog: 'Backlog',
-	todo: 'To Do',
-	doing: 'In Progress',
-	done: 'Done',
-};
-
-const TaskCard = ({ item, issueKey, onDragEnd }) => {
-	const dispatch = useDispatch();
-	const [editing, setEditing] = useState(false);
-	const [value, setValue] = useState(item.task);
-	const [dragging, setDragging] = useState(false);
-
-	const handleDragStart = (e) => {
-		setDragging(true);
-		e.dataTransfer.setData(
-			'text/plain',
-			JSON.stringify({ id: item._id, fromStatus: item.status })
-		);
-		e.dataTransfer.effectAllowed = 'move';
-	};
-
-	const handleDragEnd = () => {
-		setDragging(false);
-		if (onDragEnd) onDragEnd();
-	};
-
-	const startEdit = () => {
-		setValue(item.task);
-		setEditing(true);
-	};
-
-	const saveEdit = () => {
-		const trimmed = value.trim();
-		if (trimmed === item.task || trimmed.length < 10) {
-			setEditing(false);
-			setValue(item.task);
-			return;
-		}
-		dispatch(editTask(item._id, trimmed));
-		setEditing(false);
-	};
-
-	const getStatusBadgeClass = () => {
-		switch (item.status) {
-			case 'backlog': return 'status-badge--backlog';
-			case 'todo': return 'status-badge--todo';
-			case 'doing': return 'status-badge--doing';
-			case 'done': return 'status-badge--done';
-			default: return '';
-		}
-	};
-
+export default function TaskCard({ item, onMoveStart, open }) {
+	const dispatch = useDispatch(),
+		project = useSelector(currentProject),
+		user = useSelector((s) => s.auth.currentUser);
+	const person = project
+		? [project.owner, ...project.members].find((u) => u._id === item.assignee)
+		: user;
+	const checks = item.subtasks || [];
 	return (
 		<article
-			className={`task-card${dragging ? ' dragging' : ''}`}
-			draggable
-			onDragStart={handleDragStart}
-			onDragEnd={handleDragEnd}
+			className="task-card"
+			onPointerDown={(e) => {
+				if (!e.isPrimary || e.button !== 0 || e.target.closest('button, select, input')) return;
+				if (e.pointerType === 'touch' && !e.target.closest('.drag-grip')) return;
+				onMoveStart(e, item);
+			}}
 		>
-			{editing ? (
-				<input
-					className='task-card__input'
-					value={value}
-					onChange={(e) => setValue(e.target.value)}
-					autoFocus
-				/>
-			) : (
-				<h3 className='task-card__title'>{item.task}</h3>
-			)}
-
-			{item.status && (
-				<span className={`status-badge ${getStatusBadgeClass()}`}>
-					{STATUS_LABELS[item.status] || item.status}
-				</span>
-			)}
-
-			<div className='task-card__meta'>
-				<span className='task-card__key'>{issueKey}</span>
-				<div className='task-card__actions'>
-					{editing ? (
-						<button onClick={saveEdit} title='Save'>
-							<BiCheck />
-						</button>
-					) : (
-						<button onClick={startEdit} title='Edit'>
-							<BiPencil />
-						</button>
-					)}
-					<button onClick={() => dispatch(deleteItem(item._id))} title='Delete'>
-						<BiTrash />
-					</button>
-				</div>
+			<span className="drag-grip" aria-hidden="true" title="Drag to move">
+				⠿
+			</span>
+			<div className="chips">
+				<span className={'priority ' + item.priority}>{item.priority}</span>
+				{item.label && <span className="tag">{item.label}</span>}
+			</div>
+			<h3 className="task-card__title">
+				<a
+					draggable={false}
+					href={'?edit=' + item._id}
+					onClick={(e) => {
+						e.preventDefault();
+						open();
+					}}
+				>
+					{item.task}
+				</a>
+			</h3>
+			<div className="chips">
+				{item.due && (
+					<span className={overdue(item) ? 'late' : ''}>
+						<FiCalendar />
+						{fmt(item.due)}
+					</span>
+				)}
+				{!!checks.length && (
+					<span>
+						<FiCheckSquare />
+						{checks.filter((c) => c.done).length}/{checks.length}
+					</span>
+				)}
+				{!!item.comments?.length && (
+					<span>
+						<FiMessageSquare />
+						{item.comments.length}
+					</span>
+				)}
+			</div>
+			<div className="row">
+				<select
+					className={'status-badge status-badge--' + item.status}
+					aria-label={'Move ' + issueKey(item)}
+					value={item.status}
+					onChange={(e) => dispatch(moveTask(item._id, e.target.value))}
+				>
+					{statuses.map((s) => (
+						<option key={s.key} value={s.key}>
+							{s.label}
+						</option>
+					))}
+				</select>
+				<span className="spacer" />
+				{person && (
+					<span className="avatar" title={person.username}>
+						{initials(person.username)}
+					</span>
+				)}
+			</div>
+			<div className="task-card__meta">
+				{issueKey(item)}
+				<button onClick={open}>Details</button>
 			</div>
 		</article>
 	);
+}
+TaskCard.propTypes = {
+	item: PropTypes.object.isRequired,
+	onMoveStart: PropTypes.func.isRequired,
+	open: PropTypes.func.isRequired,
 };
-
-export default TaskCard;
