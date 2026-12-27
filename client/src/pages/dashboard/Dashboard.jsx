@@ -1,3 +1,5 @@
+import { FiChevronLeft, FiChevronRight, FiCalendar } from 'react-icons/fi';
+import Details from '../../components/taskmanager/Details';
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useLocation } from 'react-router-dom';
@@ -7,12 +9,30 @@ export default function Dashboard() {
 	const tasks = useSelector((s) => s.task.AllTasks),
 		project = useSelector(currentProject);
 	const [filter, set] = useState(''),
-		[offset, shift] = useState(0);
+		[day, select] = useState(() => new Date());
 	const { pathname } = useLocation();
 	const calendar = pathname === '/calendar',
 		analytics = pathname === '/dashboard';
 	const now = new Date(),
-		month = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+		month = new Date(day.getFullYear(), day.getMonth(), 1);
+	const selected = dateKey(day);
+	const create = '?create=backlog&due=' + selected;
+	const go = (n) => select(new Date(day.getFullYear(), day.getMonth() + n, 1));
+	const days = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
+	const grouped = new Map();
+	for (const task of tasks) {
+		const key = task.due || '';
+		if (!grouped.has(key)) grouped.set(key, []);
+		grouped.get(key).push(task);
+	}
+	const agenda = grouped.get(selected) || [];
+	const fullDate = (d) =>
+		d.toLocaleDateString('en-US', {
+			weekday: 'long',
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric',
+		});
 	const total = tasks.length,
 		done = tasks.filter((t) => t.status === 'done').length;
 	const pct = total ? Math.round((done / total) * 100) : 0;
@@ -31,7 +51,7 @@ export default function Dashboard() {
 			<p>{project?.name || 'Personal'} / Planning</p>
 			<div className="board__header">
 				<h1>{analytics ? 'Analytics' : calendar ? 'Calendar' : 'Timeline'}</h1>
-				<Link className="btn btn--primary" to="/taskmanager?create=backlog">
+				<Link className="btn btn--primary" to={calendar ? create : '/taskmanager?create=backlog'}>
 					+ Create task
 				</Link>
 			</div>
@@ -93,37 +113,88 @@ export default function Dashboard() {
 				</>
 			)}
 			{calendar ? (
-				<>
-					<div className="row">
-						<button onClick={() => shift(offset - 1)}>Previous</button>
-						<strong>
-							{month.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })}
-						</strong>
-						<button onClick={() => shift(offset + 1)}>Next</button>
-					</div>
-					<div className="calendar">
-						{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-							<strong key={d}>{d}</strong>
-						))}
-						{Array.from(
-							{ length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() },
-							(_, i) => {
-								const key = dateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
+				<div className="planner">
+					<Details />
+					<section className="month-panel">
+						<div className="row">
+							<h2>{month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
+							<span className="spacer" />
+							<button onClick={() => select(now)}>Today</button>
+							<button aria-label="Previous month" onClick={() => go(-1)}>
+								<FiChevronLeft />
+							</button>
+							<button aria-label="Next month" onClick={() => go(1)}>
+								<FiChevronRight />
+							</button>
+						</div>
+						<div className="month-grid">
+							{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+								<span key={d}>{d}</span>
+							))}
+							{Array.from({ length: Math.ceil((month.getDay() + days) / 7) * 7 }, (_, i) => {
+								const date = new Date(day.getFullYear(), day.getMonth(), i - month.getDay() + 1);
+								const key = dateKey(date),
+									due = grouped.get(key) || [];
 								return (
-									<div
-										style={{ gridColumnStart: i ? undefined : month.getDay() + 1 }}
-										className={dateKey(now) === key ? 'today' : ''}
+									<button
 										key={key}
+										className={date.getMonth() !== day.getMonth() ? 'outside' : ''}
+										aria-current={key === dateKey(now) ? 'date' : undefined}
+										aria-pressed={selected === key}
+										aria-label={fullDate(date) + ', ' + due.length + ' tasks'}
+										onClick={() => select(date)}
 									>
-										{i + 1}
-										{tasks.filter((t) => t.due === key).map(link)}
-									</div>
+										<strong>{date.getDate()}</strong>
+										<span className="marks">
+											{due.slice(0, 3).map((t) => (
+												<i
+													key={t._id}
+													style={{ background: statuses.find((s) => s.key === t.status)?.color }}
+												/>
+											))}
+											{due.length > 3 && '+'}
+										</span>
+									</button>
 								);
-							},
+							})}
+						</div>
+						<div className="legend">
+							{statuses.map((s) => (
+								<span key={s.key}>
+									<i style={{ background: s.color }} />
+									{s.label}
+								</span>
+							))}
+						</div>
+					</section>
+					<section className="agenda">
+						<h3>
+							<FiCalendar /> {fullDate(day)}
+						</h3>
+						{agenda.length ? (
+							agenda.map((t) => (
+								<Link key={t._id} to={'?edit=' + t._id}>
+									<strong>{t.task}</strong>
+									<p className={overdue(t) ? 'late' : ''}>
+										{statuses.find((s) => s.key === t.status)?.label} · {t.priority} priority{' '}
+										{overdue(t) && '· Overdue'}
+									</p>
+								</Link>
+							))
+						) : (
+							<p>No tasks due. Select a date to plan your work.</p>
 						)}
-					</div>
-					<p>{tasks.filter((t) => !t.due).length} without a due date</p>
-				</>
+						<Link className="add-day" to={create}>
+							+ Add task for {fmt(selected)}
+						</Link>
+						{grouped.has('') && (
+							<details>
+								<summary>Unscheduled ({grouped.get('').length})</summary>
+								{grouped.get('').map(link)}
+							</details>
+						)}
+					</section>
+				</div>
 			) : (
 				<>
 					<div className="row">
