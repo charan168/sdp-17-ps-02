@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: flowpilot
+    runtime: node
+    plan: free
+    buildCommand: npm ci --prefix client --include=dev && npm ci --prefix server --omit=dev && npm run build
+    startCommand: npm run production
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
+      - key: NODE_VERSION
+        value: "22"

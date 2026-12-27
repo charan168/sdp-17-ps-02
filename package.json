@@ -7,10 +7,14 @@
 		"server": "nodemon server/server.js",
 		"client": "npm --prefix client run dev",
 		"dev": "concurrently \"npm run server\" \"npm run client\"",
-		"start": "npm run dev"
+		"start": "npm run dev",
+		"test": "node --test server/test/*.test.js",
+		"build": "npm --prefix client run build",
+		"production": "NODE_ENV=production node server/server.js"
 	},
 	"devDependencies": {
 		"concurrently": "^8.2.2",
-		"nodemon": "^3.1.0"
+		"nodemon": "^3.1.0",
+		"prettier": "^3.10.3"
 	}
 }

@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema(
 	{
+		expiresAt: { type: Date, expires: 0 },
 		username: { type: String, required: true, trim: true },
 		email: {
 			type: String,
@@ -13,7 +14,7 @@ const userSchema = new mongoose.Schema(
 		},
 		password: { type: String, required: true, minlength: 6 },
 	},
-	{ timestamps: true }
+	{ timestamps: true },
 );
 
 userSchema.pre('save', async function (next) {
