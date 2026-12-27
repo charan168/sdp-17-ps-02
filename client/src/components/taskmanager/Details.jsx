@@ -23,6 +23,7 @@ export default function Details() {
 }
 Editor.propTypes = { item: PropTypes.object, initial: PropTypes.string, close: PropTypes.func };
 function Editor({ item, initial, close }) {
+	const [params] = useSearchParams();
 	const project = useSelector(currentProject);
 	const ref = useRef(),
 		dispatch = useDispatch();
@@ -113,7 +114,11 @@ function Editor({ item, initial, close }) {
 					</label>
 					<label>
 						Due date
-						<input type="date" name="due" defaultValue={item?.due} />
+						<input
+							type="date"
+							name="due"
+							defaultValue={item ? item.due : params.get('due') || ''}
+						/>
 					</label>
 					<label>
 						Label
