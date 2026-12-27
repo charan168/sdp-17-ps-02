@@ -1,0 +1,234 @@
+.gantt {
+	--left: clamp(185px, 20vw, 285px);
+	display: grid;
+	gap: 14px;
+	grid-template-columns: minmax(0, 1fr);
+}
+.g-controls,
+.g-switch {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.g-controls button,
+.g-controls select,
+.g-panel,
+.gantt details {
+	background: var(--panel);
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+.g-controls select {
+	width: auto;
+}
+.g-controls strong {
+	margin-left: 6px;
+}
+.g-controls button {
+	padding: 8px;
+}
+.g-controls button:hover,
+.g-label:hover {
+	background: var(--tint);
+}
+.g-switch {
+	background: var(--well);
+	padding: 3px;
+	border-radius: 11px;
+	gap: 2px;
+}
+.g-switch button {
+	border: none;
+	background: none;
+	color: var(--muted);
+}
+.g-switch [aria-pressed='true'] {
+	background: var(--panel);
+	box-shadow: var(--shadow);
+	color: var(--accent);
+}
+.g-panel {
+	overflow: hidden;
+	box-shadow: var(--shadow);
+	border-radius: 16px;
+}
+.g-scroll {
+	overflow: auto;
+	max-height: 65vh;
+}
+.g-canvas {
+	min-width: calc(var(--left) + var(--days) * 38px);
+}
+.g-row {
+	display: grid;
+	grid-template-columns: var(--left) minmax(0, 1fr);
+	border-bottom: 1px solid var(--line);
+}
+.g-label {
+	position: sticky;
+	left: 0;
+	z-index: 2;
+	background: var(--panel);
+	display: grid;
+	align-content: center;
+	min-width: 0;
+	padding: 10px 14px;
+	color: var(--ink);
+	border-right: 1px solid var(--line);
+}
+.g-label b,
+.g-label span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.g-label span {
+	font-size: 11px;
+	color: var(--muted);
+}
+.g-label i {
+	display: inline-block;
+	background: var(--tone);
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	margin-right: 5px;
+}
+.g-head {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	background: var(--panel);
+}
+.g-track {
+	display: grid;
+	grid-template-columns: repeat(var(--days), 1fr);
+	position: relative;
+	min-height: 60px;
+}
+.g-track > div,
+.g-head button {
+	border-right: 1px solid var(--line);
+}
+.g-weekend {
+	background: var(--bg);
+}
+.g-head button {
+	flex-direction: column;
+	padding: 4px;
+	gap: 2px;
+	border-radius: 0;
+}
+.g-head small {
+	font-size: 10px;
+}
+.g-head b {
+	border-radius: 50%;
+	width: 26px;
+	line-height: 26px;
+}
+.g-head [aria-current] b {
+	background: #295ce3;
+	color: white;
+}
+.g-now {
+	background: var(--tint);
+	position: relative;
+}
+.g-now:after {
+	content: '';
+	position: absolute;
+	inset: 0 auto 0 50%;
+	border-left: 1px dashed var(--accent);
+}
+.g-track .g-bar {
+	position: absolute;
+	top: 14px;
+	height: 32px;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+	padding: 0;
+	gap: 2px;
+	overflow: hidden;
+	font-size: 12px;
+	background: color-mix(in srgb, var(--tone) 25%, var(--panel));
+	border: 1px solid var(--tone);
+	border-left: 5px solid var(--tone);
+}
+.g-bar:hover,
+.g-bar:active {
+	box-shadow: 0 3px 12px color-mix(in srgb, var(--tone) 30%, transparent);
+}
+.g-bar i {
+	position: absolute;
+	right: 0;
+	width: 13px;
+	height: 100%;
+	cursor: ew-resize;
+}
+.g-bar i:after {
+	content: '';
+	position: absolute;
+	inset: 8px 4px;
+	border-right: 3px double var(--tone);
+}
+.g-jump {
+	position: absolute;
+	top: 10px;
+	color: var(--accent);
+	background: var(--panel);
+}
+.g-jump.after {
+	right: 0;
+}
+.g-panel .legend {
+	padding: 14px;
+	border: none;
+}
+.g-empty {
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+	padding: 32px;
+}
+.gantt details {
+	padding: 14px;
+}
+.gantt summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+.gantt details a {
+	display: flex;
+	justify-content: space-between;
+	gap: 14px;
+	overflow-wrap: anywhere;
+	padding: 10px 0;
+	border-top: 1px solid var(--line);
+}
+.gantt details span {
+	flex: none;
+}
+.gantt > p {
+	font-size: 13px;
+}
+@media (max-width: 720px) {
+	.gantt {
+		--left: 154px;
+	}
+	.g-label {
+		padding: 8px;
+		font-size: 13px;
+	}
+	.g-controls strong {
+		font-size: 13px;
+	}
+	.g-controls .spacer {
+		display: none;
+	}
+	.g-scroll {
+		max-height: 58vh;
+	}
+}

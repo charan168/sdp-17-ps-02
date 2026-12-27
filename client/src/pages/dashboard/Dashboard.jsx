@@ -1,3 +1,4 @@
+import Timeline from './Timeline';
 import { FiChevronLeft, FiChevronRight, FiCalendar } from 'react-icons/fi';
 import Details from '../../components/taskmanager/Details';
 import { useState } from 'react';
@@ -51,7 +52,10 @@ export default function Dashboard() {
 			<p>{project?.name || 'Personal'} / Planning</p>
 			<div className="board__header">
 				<h1>{analytics ? 'Analytics' : calendar ? 'Calendar' : 'Timeline'}</h1>
-				<Link className="btn btn--primary" to={calendar ? create : '/taskmanager?create=backlog'}>
+				<Link
+					className="btn btn--primary"
+					to={calendar ? create : analytics ? '/taskmanager?create=backlog' : '?create=backlog'}
+				>
 					+ Create task
 				</Link>
 			</div>
@@ -112,7 +116,9 @@ export default function Dashboard() {
 					</div>
 				</>
 			)}
-			{calendar ? (
+			{!calendar && !analytics ? (
+				<Timeline />
+			) : calendar ? (
 				<div className="planner">
 					<Details />
 					<section className="month-panel">
@@ -198,7 +204,7 @@ export default function Dashboard() {
 			) : (
 				<>
 					<div className="row">
-						<h2>{filter ? 'Filtered tasks' : analytics ? 'All tasks' : 'By deadline'}</h2>
+						<h2>{filter ? 'Filtered tasks' : 'All tasks'}</h2>
 						{filter && <button onClick={() => set('')}>Clear filter</button>}
 					</div>
 					{!list.length && <p>No tasks to show.</p>}
