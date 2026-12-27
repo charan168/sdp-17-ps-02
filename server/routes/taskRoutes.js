@@ -1,14 +1,13 @@
-const express = require('express');
-const router = express.Router();
-
-const taskController = require('../controllers/taskController');
-const auth = require('../middleware/auth');
-
-router.use(auth);
-
-router.route('/add').post(taskController.addTask);
-router.route('/tasks').get(taskController.getAllTasks);
-router.route('/edit/:id').put(taskController.editTask);
-router.route('/:id').put(taskController.statusChange).delete(taskController.deleteTask);
-
+const router = require('express').Router();
+const c = require('../controllers/taskController');
+const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+router.use(require('../middleware/auth'));
+router.route('/projects').get(wrap(c.projects)).post(wrap(c.createProject));
+router.post('/projects/:id/members', wrap(c.addMember));
+router.use(wrap(c.scope));
+router.get('/tasks', wrap(c.getAllTasks));
+router.post('/add', wrap(c.save));
+router.put('/edit/:id', wrap(c.save));
+router.post('/comment/:id', wrap(c.save));
+router.route('/:id').put(wrap(c.save)).delete(wrap(c.save));
 module.exports = router;
