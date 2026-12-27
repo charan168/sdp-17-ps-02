@@ -26,9 +26,10 @@ api.interceptors.response.use(
 	(error) => {
 		if (error.response?.status === 401) {
 			localStorage.removeItem('auth');
+			window.location.replace('/signin');
 		}
 		return Promise.reject(error);
-	}
+	},
 );
 
 export default api;
