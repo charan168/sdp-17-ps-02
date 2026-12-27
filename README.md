@@ -78,3 +78,5 @@ The [live app](https://flowpilot-charan.onrender.com/) runs on Render with Mongo
 For a fresh deployment from this source, use [render.yaml](render.yaml) as a Render Blueprint. Provide a dedicated Atlas connection string in `MONGO_URI`, allow the service’s outbound ranges in Atlas, and use a database user with read/write access scoped to the app database. Render generates the signing secret. Set `CLIENT_URL` if using a custom origin.
 
 The live Render service builds directly from `main` with **Auto-Deploy → On Commit**. It installs the client and server dependencies, builds the React app, and starts Express with `npm run production`. Render checks `/api/health` to confirm MongoDB connectivity before routing traffic to a new deployment.
+
+To verify a release, compare the commit shown in Render’s Deploys view with the [latest commit on main](https://github.com/charan168/sdp-17-ps-02/commits/main/), then open the live demo and refresh the board.
